@@ -1,11 +1,16 @@
-import { localDB, compressImageFile } from './db-local.js';
+import { localDB, compressImageFile, compressAvatarFile } from './db-local.js';
 import {
   cloudDB,
   getSavedCloudConfig,
   saveCloudConfig,
   clearCloudConfig,
 } from './db-cloud.js';
-import { MapController } from './map.js';
+import {
+  MapController,
+  PIN_STYLES,
+  renderPinHtml,
+  parseGoogleMapsUrl,
+} from './map.js';
 
 const ACCOUNT_COLORS = [
   { hex: '#E05A47', label: 'Coral cita' },
@@ -33,6 +38,7 @@ const app = {
   photosById: new Map(),
   ui: {
     tab: 'lugares',
+    detailTab: 'ficha',
     statusFilter: 'todos',
     categoryFilter: 'todas',
     searchQuery: '',
@@ -234,6 +240,72 @@ function renderTopbar() {
   }
 }
 
+function createUserMiniIcon(user, dotClass = 'author-dot') {
+  if (user?.avatarUrl) {
+    const img = document.createElement('img');
+    img.className = 'mini-avatar';
+    img.src = user.avatarUrl;
+    img.alt = '';
+    img.width = 18;
+    img.height = 18;
+    img.referrerPolicy = 'no-referrer';
+    return img;
+  }
+  const dot = document.createElement('span');
+  dot.className = dotClass;
+  dot.style.backgroundColor = user?.color || '#E05A47';
+  dot.setAttribute('aria-hidden', 'true');
+  return dot;
+}
+
+function buildPinPicker({ currentStyle, color, avatarUrl, onSelect }) {
+  const wrap = document.createElement('div');
+  wrap.className = 'field';
+
+  const lbl = document.createElement('label');
+  lbl.textContent = 'Estilo de tu pin en el mapa';
+  wrap.appendChild(lbl);
+
+  const grid = document.createElement('div');
+  grid.className = 'pin-picker-grid';
+  grid.setAttribute('role', 'group');
+  grid.setAttribute('aria-label', 'Elegir diseño de pin en el mapa');
+
+  const buttons = [];
+  for (const style of PIN_STYLES) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    const isActive = style.id === (currentStyle || 'cubiertos');
+    btn.className = `pin-option${isActive ? ' is-active' : ''}`;
+    btn.setAttribute('aria-pressed', String(isActive));
+
+    const preview = renderPinHtml({
+      pinStyle: style.id,
+      outerColor: color || '#E05A47',
+      innerColor: '#FAF5F0',
+      favorite: false,
+      avatarUrl: avatarUrl || '',
+      sizeClass: 'pin-preview-svg',
+    });
+
+    btn.innerHTML = `${preview}<span>${style.label}</span>`;
+    btn.addEventListener('click', () => {
+      buttons.forEach((b) => {
+        b.classList.remove('is-active');
+        b.setAttribute('aria-pressed', 'false');
+      });
+      btn.classList.add('is-active');
+      btn.setAttribute('aria-pressed', 'true');
+      onSelect(style.id);
+    });
+    buttons.push(btn);
+    grid.appendChild(btn);
+  }
+
+  wrap.appendChild(grid);
+  return wrap;
+}
+
 function renderQuickAccountBar() {
   const bar = document.getElementById('quick-account-bar');
   bar.innerHTML = '';
@@ -257,12 +329,7 @@ function renderQuickAccountBar() {
       btn.className = `quick-user-btn${isActive ? ' is-active' : ''}`;
       btn.setAttribute('aria-pressed', String(isActive));
 
-      const dot = document.createElement('span');
-      dot.className = 'quick-user-dot';
-      dot.style.backgroundColor = user.color;
-      dot.setAttribute('aria-hidden', 'true');
-
-      btn.append(dot, document.createTextNode(user.name));
+      btn.append(createUserMiniIcon(user, 'quick-user-dot'), document.createTextNode(user.name));
       btn.addEventListener('click', async () => {
         app.state.activeUserId = user.id;
         await persistLocalState();
@@ -273,11 +340,10 @@ function renderQuickAccountBar() {
     } else {
       const badge = document.createElement('span');
       badge.className = `quick-user-btn${isActive ? ' is-active' : ''}`;
-      const dot = document.createElement('span');
-      dot.className = 'quick-user-dot';
-      dot.style.backgroundColor = user.color;
-      dot.setAttribute('aria-hidden', 'true');
-      badge.append(dot, document.createTextNode(isActive ? `${user.name} (tú)` : user.name));
+      badge.append(
+        createUserMiniIcon(user, 'quick-user-dot'),
+        document.createTextNode(isActive ? `${user.name} (tú)` : user.name)
+      );
       bar.appendChild(badge);
     }
   }
@@ -399,11 +465,7 @@ function renderPlacesList(filteredPlaces) {
     if (author) {
       const authorEl = document.createElement('span');
       authorEl.className = 'author-tag';
-      const dot = document.createElement('span');
-      dot.className = 'author-dot';
-      dot.style.backgroundColor = author.color;
-      dot.setAttribute('aria-hidden', 'true');
-      authorEl.append(dot, document.createTextNode(author.name));
+      authorEl.append(createUserMiniIcon(author), document.createTextNode(author.name));
       badges.appendChild(authorEl);
     }
 
@@ -528,11 +590,7 @@ function renderDetailView() {
   if (proposer) {
     const propEl = document.createElement('span');
     propEl.className = 'author-tag';
-    const dot = document.createElement('span');
-    dot.className = 'author-dot';
-    dot.style.backgroundColor = proposer.color;
-    dot.setAttribute('aria-hidden', 'true');
-    propEl.append(dot, document.createTextNode(`Propuesto por ${proposer.name}`));
+    propEl.append(createUserMiniIcon(proposer), document.createTextNode(`Propuesto por ${proposer.name}`));
     badgesRow.appendChild(propEl);
   }
 
@@ -567,16 +625,152 @@ function renderDetailView() {
   favBtn.textContent = place.favorite ? 'Quitar de favoritos' : 'Guardar en favoritos';
   favBtn.addEventListener('click', () => togglePlaceFavorite(place));
 
-  const mapsLink = document.createElement('a');
-  mapsLink.className = 'btn-secondary';
-  mapsLink.href = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${place.lat},${place.lng}`)}`;
-  mapsLink.target = '_blank';
-  mapsLink.rel = 'noopener noreferrer';
-  mapsLink.textContent = 'Abrir en Google Maps';
-
-  quickActions.append(toggleStatusBtn, favBtn, mapsLink);
+  quickActions.append(toggleStatusBtn, favBtn);
   header.append(badgesRow, title, address, quickActions);
   container.appendChild(header);
+
+  // Detail sub-tabs: Nuestra ficha | Google Maps
+  const detailTabs = document.createElement('div');
+  detailTabs.className = 'detail-tabs';
+  detailTabs.setAttribute('role', 'tablist');
+  detailTabs.setAttribute('aria-label', 'Pestañas de la ficha del lugar');
+
+  const tabFicha = document.createElement('button');
+  tabFicha.type = 'button';
+  tabFicha.className = `tab-btn${app.ui.detailTab === 'ficha' ? ' is-active' : ''}`;
+  tabFicha.setAttribute('aria-selected', String(app.ui.detailTab === 'ficha'));
+  tabFicha.textContent = 'Nuestra ficha';
+  tabFicha.addEventListener('click', () => {
+    app.ui.detailTab = 'ficha';
+    renderDetailView();
+  });
+
+  const tabGmaps = document.createElement('button');
+  tabGmaps.type = 'button';
+  tabGmaps.className = `tab-btn${app.ui.detailTab === 'gmaps' ? ' is-active' : ''}`;
+  tabGmaps.setAttribute('aria-selected', String(app.ui.detailTab === 'gmaps'));
+  tabGmaps.textContent = 'Google Maps';
+  tabGmaps.addEventListener('click', () => {
+    app.ui.detailTab = 'gmaps';
+    renderDetailView();
+  });
+
+  detailTabs.append(tabFicha, tabGmaps);
+  container.appendChild(detailTabs);
+
+  if (app.ui.detailTab === 'gmaps') {
+    const gmapsSection = document.createElement('section');
+    gmapsSection.className = 'detail-section';
+    gmapsSection.setAttribute('aria-label', 'Vista y accesos de Google Maps');
+
+    const queryText = [place.name, place.address || place.neighborhood].filter(Boolean).join(', ');
+    const fallbackPlaceUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(queryText || `${place.lat},${place.lng}`)}`;
+    const primaryUrl = place.googleMapsUrl || fallbackPlaceUrl;
+    const reviewsUrl = `https://www.google.com/search?q=${encodeURIComponent(`${queryText} opiniones google maps`)}`;
+    const photosUrl = place.googleMapsUrl || `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(queryText)}`;
+    const directionsUrl = `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(`${place.lat},${place.lng}`)}`;
+
+    const gHead = document.createElement('div');
+    gHead.className = 'detail-section-head';
+    const gH3 = document.createElement('h3');
+    gH3.textContent = 'Ficha en Google Maps';
+    gHead.appendChild(gH3);
+
+    const embedWrap = document.createElement('div');
+    embedWrap.className = 'gmaps-embed-wrap';
+    const iframe = document.createElement('iframe');
+    iframe.className = 'gmaps-embed-frame';
+    iframe.title = `Mapa de Google para ${place.name}`;
+    iframe.loading = 'lazy';
+    iframe.referrerPolicy = 'no-referrer-when-downgrade';
+    iframe.src = `https://maps.google.com/maps?q=${encodeURIComponent(queryText || `${place.lat},${place.lng}`)}&hl=es&z=16&output=embed`;
+    embedWrap.appendChild(iframe);
+
+    const linksGrid = document.createElement('div');
+    linksGrid.className = 'gmaps-links-grid';
+
+    const makeLink = (href, text) => {
+      const a = document.createElement('a');
+      a.className = 'btn-secondary';
+      a.href = href;
+      a.target = '_blank';
+      a.rel = 'noopener noreferrer';
+      a.textContent = text;
+      return a;
+    };
+
+    linksGrid.append(
+      makeLink(primaryUrl, 'Abrir ficha completa'),
+      makeLink(photosUrl, 'Ver fotos en Maps'),
+      makeLink(reviewsUrl, 'Ver reseñas y comentarios'),
+      makeLink(directionsUrl, 'Cómo llegar')
+    );
+
+    const linkForm = document.createElement('form');
+    linkForm.className = 'upload-box';
+
+    const linkLbl = document.createElement('label');
+    linkLbl.htmlFor = 'detail-gmaps-url';
+    linkLbl.textContent = 'Vincular link exacto de Google Maps';
+    linkLbl.style.fontSize = '0.82rem';
+    linkLbl.style.fontWeight = '600';
+
+    const linkRow = document.createElement('div');
+    linkRow.className = 'upload-row';
+
+    const linkInput = document.createElement('input');
+    linkInput.id = 'detail-gmaps-url';
+    linkInput.name = 'detailGoogleMapsUrl';
+    linkInput.type = 'text';
+    linkInput.spellcheck = false;
+    linkInput.autocomplete = 'off';
+    linkInput.value = place.googleMapsUrl || '';
+    linkInput.placeholder = 'https://www.google.com/maps/place/…';
+
+    const linkSaveBtn = document.createElement('button');
+    linkSaveBtn.type = 'submit';
+    linkSaveBtn.className = 'btn-primary';
+    linkSaveBtn.textContent = 'Guardar';
+
+    linkForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const raw = linkInput.value.trim();
+      place.googleMapsUrl = raw;
+      const parsed = parseGoogleMapsUrl(raw);
+      if (parsed && parsed.lat !== null && parsed.lng !== null) {
+        place.lat = parsed.lat;
+        place.lng = parsed.lng;
+      }
+      place.updatedAt = new Date().toISOString();
+      try {
+        if (app.mode === 'cloud') {
+          await cloudDB.upsertPlace(place);
+        } else {
+          await persistLocalState();
+        }
+        renderAll();
+        showToast(
+          parsed?.lat !== null && parsed?.lat !== undefined
+            ? 'Link vinculado y ubicación sincronizada con Google Maps.'
+            : 'Link de Google Maps guardado.'
+        );
+      } catch (err) {
+        showToast(err.message || 'No se pudo guardar el link.', true);
+      }
+    });
+
+    linkRow.append(linkInput, linkSaveBtn);
+
+    const helperNote = document.createElement('p');
+    helperNote.className = 'muted-note';
+    helperNote.textContent =
+      'Pega el enlace compartido desde Google Maps para enlazar la ficha oficial y ajustar la ubicación exacta gratis.';
+
+    linkForm.append(linkLbl, linkRow, helperNote);
+    gmapsSection.append(gHead, embedWrap, linksGrid, linkForm);
+    container.appendChild(gmapsSection);
+    return;
+  }
 
   // Photos section
   const photoSection = document.createElement('section');
@@ -732,11 +926,7 @@ function renderDetailView() {
 
       const auth = document.createElement('span');
       auth.className = 'review-author';
-      const dot = document.createElement('span');
-      dot.className = 'author-dot';
-      dot.style.backgroundColor = reviewer?.color || '#E05A47';
-      dot.setAttribute('aria-hidden', 'true');
-      auth.append(dot, document.createTextNode(reviewer?.name || 'Cuenta'));
+      auth.append(createUserMiniIcon(reviewer), document.createTextNode(reviewer?.name || 'Cuenta'));
 
       const stars = document.createElement('span');
       stars.className = 'rating-pill';
@@ -884,6 +1074,9 @@ function renderAll() {
 }
 
 function selectPlace(placeId, focusOnMap = false) {
+  if (app.ui.selectedPlaceId !== placeId) {
+    app.ui.detailTab = 'ficha';
+  }
   app.ui.selectedPlaceId = placeId;
   const place = getGroupPlaces().find((p) => p.id === placeId);
   renderAll();
@@ -1073,6 +1266,7 @@ function openPlaceModal(place = null, coords = null, prefill = null) {
     : 'Guardar lugar';
 
   document.getElementById('place-id').value = place?.id || '';
+  document.getElementById('place-gmaps-url').value = place?.googleMapsUrl || '';
   document.getElementById('place-name').value = place?.name || prefill?.title || '';
   document.getElementById('place-address').value = place?.address || prefill?.address || '';
   document.getElementById('place-neighborhood').value =
@@ -1110,6 +1304,7 @@ async function handlePlaceSubmit(e) {
   clearPlaceFormErrors();
 
   const id = document.getElementById('place-id').value;
+  const googleMapsUrl = document.getElementById('place-gmaps-url').value.trim();
   const name = document.getElementById('place-name').value.trim();
   const address = document.getElementById('place-address').value.trim();
   const neighborhood = document.getElementById('place-neighborhood').value.trim();
@@ -1169,6 +1364,7 @@ async function handlePlaceSubmit(e) {
           lat,
           lng,
           favorite,
+          googleMapsUrl,
           updatedAt: now,
         });
         if (app.mode === 'cloud') {
@@ -1192,6 +1388,7 @@ async function handlePlaceSubmit(e) {
         lat,
         lng,
         favorite,
+        googleMapsUrl,
         recommendedBy: activeUser.id,
         createdBy: activeUser.id,
         createdAt: now,
@@ -1238,7 +1435,7 @@ async function handlePlaceSubmit(e) {
   }
 }
 
-// Modal: Accounts
+// Modal: Accounts (Foto de perfil + Estilo de pin + Color)
 function renderAccountsModal() {
   const root = document.getElementById('accounts-modal-content');
   root.innerHTML = '';
@@ -1249,7 +1446,7 @@ function renderAccountsModal() {
     const intro = document.createElement('p');
     intro.className = 'muted-note';
     intro.textContent =
-      'En modo local puedes cambiar entre tu cuenta y la de tu novia en un clic, personalizar nombres y colores, o sumar más personas al grupo.';
+      'Personaliza cada perfil con su nombre, foto de perfil y el diseño de su pin en el mapa.';
     root.appendChild(intro);
 
     const listBox = document.createElement('div');
@@ -1259,17 +1456,33 @@ function renderAccountsModal() {
     listBox.appendChild(h3);
 
     for (const user of app.state.users) {
-      const row = document.createElement('div');
-      row.className = 'account-row';
+      const card = document.createElement('div');
+      card.className = 'account-card-full';
+
+      const topRow = document.createElement('div');
+      topRow.style.display = 'flex';
+      topRow.style.alignItems = 'center';
+      topRow.style.justifyContent = 'space-between';
+      topRow.style.gap = '10px';
+      topRow.style.flexWrap = 'wrap';
 
       const info = document.createElement('div');
       info.className = 'account-row-info';
 
-      const chip = document.createElement('span');
-      chip.className = 'avatar-chip';
-      chip.style.backgroundColor = user.color;
-      chip.style.color = getAvatarInk(user.color);
-      chip.textContent = user.initials || user.name.slice(0, 2).toUpperCase();
+      const avatarBox = document.createElement('span');
+      avatarBox.className = 'avatar-preview-lg';
+      avatarBox.style.backgroundColor = user.color;
+      avatarBox.style.color = getAvatarInk(user.color);
+      if (user.avatarUrl) {
+        const img = document.createElement('img');
+        img.src = user.avatarUrl;
+        img.alt = `Foto de ${user.name}`;
+        img.width = 52;
+        img.height = 52;
+        avatarBox.appendChild(img);
+      } else {
+        avatarBox.textContent = user.initials || user.name.slice(0, 2).toUpperCase();
+      }
 
       const nameInput = document.createElement('input');
       nameInput.type = 'text';
@@ -1279,8 +1492,8 @@ function renderAccountsModal() {
       nameInput.setAttribute('aria-label', `Nombre de ${user.name}`);
       nameInput.style.border = '1px solid var(--border)';
       nameInput.style.borderRadius = '6px';
-      nameInput.style.padding = '5px 8px';
-      nameInput.style.width = '150px';
+      nameInput.style.padding = '6px 9px';
+      nameInput.style.width = '145px';
 
       nameInput.addEventListener('change', async () => {
         const clean = nameInput.value.trim();
@@ -1292,7 +1505,7 @@ function renderAccountsModal() {
         showToast('Nombre de cuenta actualizado.');
       });
 
-      info.append(chip, nameInput);
+      info.append(avatarBox, nameInput);
 
       const useBtn = document.createElement('button');
       useBtn.type = 'button';
@@ -1306,13 +1519,78 @@ function renderAccountsModal() {
         showToast(`Cuenta cambiada a ${user.name}.`);
       });
 
-      row.append(info, useBtn);
-      listBox.appendChild(row);
+      topRow.append(info, useBtn);
+
+      // Avatar upload controls
+      const avatarActions = document.createElement('div');
+      avatarActions.className = 'avatar-upload-row';
+
+      const uploadLbl = document.createElement('label');
+      uploadLbl.className = 'btn-secondary-sm';
+      uploadLbl.textContent = user.avatarUrl ? 'Cambiar foto de perfil' : 'Subir foto de perfil';
+      uploadLbl.style.cursor = 'pointer';
+
+      const fileInput = document.createElement('input');
+      fileInput.type = 'file';
+      fileInput.accept = 'image/*';
+      fileInput.className = 'sr-only';
+      fileInput.addEventListener('change', async (e) => {
+        const file = e.target.files?.[0];
+        if (!file) return;
+        try {
+          user.avatarUrl = await compressAvatarFile(file);
+          await persistLocalState();
+          renderAll();
+          renderAccountsModal();
+          showToast(`Foto de perfil de ${user.name} actualizada.`);
+        } catch (err) {
+          showToast(err.message || 'No se pudo cargar la foto.', true);
+        } finally {
+          fileInput.value = '';
+        }
+      });
+      uploadLbl.appendChild(fileInput);
+      avatarActions.appendChild(uploadLbl);
+
+      if (user.avatarUrl) {
+        const removeBtn = document.createElement('button');
+        removeBtn.type = 'button';
+        removeBtn.className = 'btn-danger-ghost-sm';
+        removeBtn.textContent = 'Quitar foto';
+        removeBtn.addEventListener('click', async () => {
+          user.avatarUrl = '';
+          await persistLocalState();
+          renderAll();
+          renderAccountsModal();
+          showToast('Foto de perfil quitada.');
+        });
+        avatarActions.appendChild(removeBtn);
+      }
+
+      // Pin style picker
+      const pinPicker = buildPinPicker({
+        currentStyle: user.pinStyle || 'cubiertos',
+        color: user.color,
+        avatarUrl: user.avatarUrl,
+        onSelect: async (nextStyle) => {
+          if (nextStyle === 'avatar' && !user.avatarUrl) {
+            showToast('Sube una foto de perfil para mostrarla dentro del pin.');
+          }
+          user.pinStyle = nextStyle;
+          await persistLocalState();
+          renderAll();
+          showToast(`Pin de ${user.name} actualizado.`);
+        },
+      });
+
+      card.append(topRow, avatarActions, pinPicker);
+      listBox.appendChild(card);
     }
     root.appendChild(listBox);
 
     // Add new local account
     let pickedColor = ACCOUNT_COLORS[2].hex;
+    let pickedPin = 'cubiertos';
     const addBox = document.createElement('form');
     addBox.className = 'surface-box';
     const addH3 = document.createElement('h3');
@@ -1348,6 +1626,15 @@ function renderAccountsModal() {
       colorRow.appendChild(cBtn);
     });
 
+    const newPinPicker = buildPinPicker({
+      currentStyle: pickedPin,
+      color: pickedColor,
+      avatarUrl: '',
+      onSelect: (nextStyle) => {
+        pickedPin = nextStyle;
+      },
+    });
+
     const addSubmit = document.createElement('button');
     addSubmit.type = 'submit';
     addSubmit.className = 'btn-secondary';
@@ -1362,6 +1649,8 @@ function renderAccountsModal() {
         name,
         email: '',
         color: pickedColor,
+        pinStyle: pickedPin,
+        avatarUrl: '',
         initials: name.slice(0, 2).toUpperCase(),
       };
       app.state.users.push(newUser);
@@ -1375,10 +1664,10 @@ function renderAccountsModal() {
       showToast(`Perfil de ${name} creado.`);
     });
 
-    addBox.append(addH3, field, colorRow, addSubmit);
+    addBox.append(addH3, field, colorRow, newPinPicker, addSubmit);
     root.appendChild(addBox);
   } else {
-    // Cloud profile edit + sign out
+    // Cloud profile edit + avatar upload + pin style + sign out
     const box = document.createElement('form');
     box.className = 'surface-box';
     const h3 = document.createElement('h3');
@@ -1387,6 +1676,74 @@ function renderAccountsModal() {
     const emailP = document.createElement('p');
     emailP.className = 'muted-note';
     emailP.textContent = app.cloudSession?.user?.email || '';
+
+    // Avatar preview + upload to Supabase Storage
+    const avatarRow = document.createElement('div');
+    avatarRow.className = 'avatar-upload-row';
+
+    const avatarPrev = document.createElement('span');
+    avatarPrev.className = 'avatar-preview-lg';
+    avatarPrev.style.backgroundColor = activeUser?.color || '#E05A47';
+    avatarPrev.style.color = getAvatarInk(activeUser?.color);
+    if (activeUser?.avatarUrl) {
+      const img = document.createElement('img');
+      img.src = activeUser.avatarUrl;
+      img.alt = `Foto de ${activeUser.name}`;
+      img.width = 52;
+      img.height = 52;
+      img.referrerPolicy = 'no-referrer';
+      avatarPrev.appendChild(img);
+    } else {
+      avatarPrev.textContent = activeUser?.initials || 'YO';
+    }
+
+    const uploadLbl = document.createElement('label');
+    uploadLbl.className = 'btn-secondary-sm';
+    uploadLbl.textContent = activeUser?.avatarUrl ? 'Cambiar foto de perfil' : 'Subir foto de perfil';
+    uploadLbl.style.cursor = 'pointer';
+
+    const fileInput = document.createElement('input');
+    fileInput.type = 'file';
+    fileInput.accept = 'image/*';
+    fileInput.className = 'sr-only';
+    fileInput.addEventListener('change', async (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      showToast('Subiendo foto de perfil…');
+      try {
+        const dataUrl = await compressAvatarFile(file);
+        const publicUrl = await cloudDB.uploadAvatar({ userId: activeUser.id, dataUrl });
+        activeUser.avatarUrl = publicUrl;
+        renderAll();
+        renderAccountsModal();
+        showToast('Foto de perfil actualizada en la nube.');
+      } catch (err) {
+        showToast(err.message || 'No se pudo subir la foto de perfil.', true);
+      } finally {
+        fileInput.value = '';
+      }
+    });
+    uploadLbl.appendChild(fileInput);
+    avatarRow.append(avatarPrev, uploadLbl);
+
+    if (activeUser?.avatarUrl) {
+      const rmBtn = document.createElement('button');
+      rmBtn.type = 'button';
+      rmBtn.className = 'btn-danger-ghost-sm';
+      rmBtn.textContent = 'Quitar foto';
+      rmBtn.addEventListener('click', async () => {
+        try {
+          await cloudDB.updateProfile({ userId: activeUser.id, avatarUrl: '' });
+          activeUser.avatarUrl = '';
+          renderAll();
+          renderAccountsModal();
+          showToast('Foto de perfil quitada.');
+        } catch (err) {
+          showToast(err.message || 'No se pudo quitar la foto.', true);
+        }
+      });
+      avatarRow.appendChild(rmBtn);
+    }
 
     const field = document.createElement('div');
     field.className = 'field';
@@ -1402,6 +1759,8 @@ function renderAccountsModal() {
     field.append(lbl, input);
 
     let chosenColor = activeUser?.color || '#E05A47';
+    let chosenPinStyle = activeUser?.pinStyle || 'cubiertos';
+
     const colorRow = document.createElement('div');
     colorRow.className = 'color-row';
     ACCOUNT_COLORS.forEach((c) => {
@@ -1418,24 +1777,47 @@ function renderAccountsModal() {
       colorRow.appendChild(cBtn);
     });
 
+    const cloudPinPicker = buildPinPicker({
+      currentStyle: chosenPinStyle,
+      color: chosenColor,
+      avatarUrl: activeUser?.avatarUrl || '',
+      onSelect: (nextStyle) => {
+        chosenPinStyle = nextStyle;
+        if (nextStyle === 'avatar' && !activeUser?.avatarUrl) {
+          showToast('Sube una foto de perfil arriba para mostrarla dentro del pin.');
+        }
+      },
+    });
+
     const saveBtn = document.createElement('button');
     saveBtn.type = 'submit';
     saveBtn.className = 'btn-primary';
-    saveBtn.textContent = 'Guardar perfil';
+    saveBtn.textContent = 'Guardar perfil y pin';
 
     box.addEventListener('submit', async (e) => {
       e.preventDefault();
       const name = input.value.trim();
       if (!name) return;
+      saveBtn.disabled = true;
+      saveBtn.textContent = 'Guardando…';
       try {
-        await cloudDB.updateProfile({ userId: activeUser.id, name, color: chosenColor });
+        await cloudDB.updateProfile({
+          userId: activeUser.id,
+          name,
+          color: chosenColor,
+          pinStyle: chosenPinStyle,
+        });
         activeUser.name = name;
         activeUser.color = chosenColor;
+        activeUser.pinStyle = chosenPinStyle;
         activeUser.initials = name.slice(0, 2).toUpperCase();
         renderAll();
-        showToast('Perfil actualizado.');
+        showToast('Perfil y diseño de pin actualizados.');
       } catch (err) {
         showToast(err.message || 'No se pudo actualizar el perfil.', true);
+      } finally {
+        saveBtn.disabled = false;
+        saveBtn.textContent = 'Guardar perfil y pin';
       }
     });
 
@@ -1451,7 +1833,7 @@ function renderAccountsModal() {
       showToast('Sesión cerrada. Volviste al modo local.');
     });
 
-    box.append(h3, emailP, field, colorRow, saveBtn, signOutBtn);
+    box.append(h3, emailP, avatarRow, field, colorRow, cloudPinPicker, saveBtn, signOutBtn);
     root.appendChild(box);
   }
 }
@@ -2148,6 +2530,14 @@ async function loadLocalWorkspace() {
       u.color = '#F4A261';
       migrated = true;
     }
+    if (!u.pinStyle) {
+      u.pinStyle = u.id === 'usr_pareja' ? 'logo' : 'cubiertos';
+      migrated = true;
+    }
+    if (u.avatarUrl === undefined) {
+      u.avatarUrl = '';
+      migrated = true;
+    }
   }
   if (migrated) {
     await localDB.saveState(state);
@@ -2271,7 +2661,7 @@ function bindEvents() {
     app.map.setPinMode(false);
   });
 
-  // Geolocation
+  // Geolocation (with live pulsing user location marker)
   document.getElementById('btn-locate-me').addEventListener('click', () => {
     if (!navigator.geolocation) {
       showToast('Tu navegador no soporta geolocalización.', true);
@@ -2280,12 +2670,14 @@ function bindEvents() {
     showToast('Buscando tu ubicación…');
     navigator.geolocation.getCurrentPosition(
       (pos) => {
-        app.map.flyTo(pos.coords.latitude, pos.coords.longitude, 15);
-        showToast('Mapa centrado en tu ubicación.');
+        app.map.setUserLocation(pos.coords.latitude, pos.coords.longitude);
+        app.map.flyTo(pos.coords.latitude, pos.coords.longitude, 15.5);
+        showToast('Tu ubicación actual está marcada en el mapa.');
       },
       () => {
         showToast('No se pudo obtener tu ubicación. Revisa el permiso del navegador.', true);
-      }
+      },
+      { enableHighAccuracy: true, timeout: 10000 }
     );
   });
 
@@ -2381,11 +2773,39 @@ function bindEvents() {
     );
   });
 
-  // Place form submit + unsaved dirty tracking
+  // Place form submit + Google Maps URL auto-parser + unsaved dirty tracking
   const placeForm = document.getElementById('form-place');
   placeForm.addEventListener('submit', handlePlaceSubmit);
   placeForm.addEventListener('input', () => {
     app.ui.unsavedDirty = true;
+  });
+
+  document.getElementById('place-gmaps-url').addEventListener('change', (e) => {
+    const parsed = parseGoogleMapsUrl(e.target.value);
+    if (!parsed) return;
+    const nameInput = document.getElementById('place-name');
+    const latInput = document.getElementById('place-lat');
+    const lngInput = document.getElementById('place-lng');
+    let filled = false;
+    if (parsed.name && !nameInput.value.trim()) {
+      nameInput.value = parsed.name;
+      filled = true;
+    }
+    if (parsed.lat !== null && parsed.lng !== null) {
+      latInput.value = parsed.lat;
+      lngInput.value = parsed.lng;
+      filled = true;
+      app.map.reverseGeocode(parsed.lat, parsed.lng).then((geo) => {
+        if (!geo) return;
+        const addrInput = document.getElementById('place-address');
+        const hoodInput = document.getElementById('place-neighborhood');
+        if (!addrInput.value && geo.address) addrInput.value = geo.address;
+        if (!hoodInput.value && geo.neighborhood) hoodInput.value = geo.neighborhood;
+      });
+    }
+    if (filled) {
+      showToast('Datos extraídos del link de Google Maps.');
+    }
   });
 
   // Mobile switcher
@@ -2432,6 +2852,21 @@ async function init() {
   });
 
   bindEvents();
+
+  // If browser geolocation permission is already granted, silently place the current-location dot
+  if (navigator.permissions && navigator.geolocation) {
+    navigator.permissions
+      .query({ name: 'geolocation' })
+      .then((perm) => {
+        if (perm.state === 'granted') {
+          navigator.geolocation.getCurrentPosition(
+            (pos) => app.map.setUserLocation(pos.coords.latitude, pos.coords.longitude),
+            () => {}
+          );
+        }
+      })
+      .catch(() => {});
+  }
 
   // Try resuming cloud session or handling OAuth callback (Google)
   const savedCfg = getSavedCloudConfig();
