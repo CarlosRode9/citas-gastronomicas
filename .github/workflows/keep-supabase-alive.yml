@@ -1,0 +1,26 @@
+name: Keep Supabase Awake
+
+on:
+  schedule:
+    # Ejecuta cada 5 días para evitar que el plan gratis de Supabase se pause por inactividad
+    - cron: "0 12 */5 * *"
+  workflow_dispatch:
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Ping Supabase Auth health endpoint
+        shell: bash
+        run: |
+          SUPABASE_URL=$(grep -oE "SUPABASE_URL:\s*'[^']*'" js/config.js | sed "s/SUPABASE_URL:[[:space:]]*'//; s/'$//")
+          SUPABASE_KEY=$(grep -oE "SUPABASE_ANON_KEY:\s*'[^']*'" js/config.js | sed "s/SUPABASE_ANON_KEY:[[:space:]]*'//; s/'$//")
+          if [ -z "$SUPABASE_URL" ] || [ -z "$SUPABASE_KEY" ]; then
+            echo "js/config.js aún no tiene credenciales de Supabase. Omitiendo ping."
+            exit 0
+          fi
+          curl -fsS -H "apikey: $SUPABASE_KEY" "$SUPABASE_URL/auth/v1/health" > /dev/null
+          echo "Supabase respondió correctamente."
