@@ -118,7 +118,7 @@ function readUrlState() {
     app.ui.tab = tab;
   }
   const status = params.get('status');
-  if (['todos', 'por_ir', 'visitado', 'favoritos', 'mios'].includes(status)) {
+  if (['todos', 'por_ir', 'visitado', 'favoritos', 'mios', 'con_resena', 'sin_resena'].includes(status)) {
     app.ui.statusFilter = status;
   }
   const placeId = params.get('place');
@@ -179,6 +179,14 @@ function getFilteredPlaces() {
     if (app.ui.statusFilter === 'visitado' && place.status !== 'visitado') return false;
     if (app.ui.statusFilter === 'favoritos' && !place.favorite) return false;
     if (app.ui.statusFilter === 'mios' && activeUser && place.recommendedBy !== activeUser.id) return false;
+    if (app.ui.statusFilter === 'con_resena' && activeUser) {
+      const hasMyReview = (place.reviews || []).some((r) => r.userId === activeUser.id);
+      if (!hasMyReview) return false;
+    }
+    if (app.ui.statusFilter === 'sin_resena' && activeUser) {
+      const hasMyReview = (place.reviews || []).some((r) => r.userId === activeUser.id);
+      if (hasMyReview) return false;
+    }
 
     if (app.ui.categoryFilter !== 'todas' && place.category !== app.ui.categoryFilter) {
       return false;
@@ -455,11 +463,28 @@ function renderPlacesList(filteredPlaces) {
     statusBadge.textContent = place.status === 'visitado' ? 'Visitado' : 'Por ir';
     badges.appendChild(statusBadge);
 
+    const activeUser = getActiveUser();
+    const myReview = activeUser
+      ? (place.reviews || []).find((r) => r.userId === activeUser.id)
+      : null;
+
     if (avg) {
       const ratingEl = document.createElement('span');
       ratingEl.className = 'rating-pill';
       ratingEl.textContent = `★ ${avg}`;
       badges.appendChild(ratingEl);
+    }
+
+    if (myReview) {
+      const myBadge = document.createElement('span');
+      myBadge.className = 'review-match-badge';
+      myBadge.textContent = `✓ Tu reseña (${myReview.rating}/5)`;
+      badges.appendChild(myBadge);
+    } else if (place.status === 'visitado') {
+      const pendingBadge = document.createElement('span');
+      pendingBadge.className = 'review-match-badge is-pending';
+      pendingBadge.textContent = 'Sin tu reseña';
+      badges.appendChild(pendingBadge);
     }
 
     if (author) {
@@ -705,6 +730,13 @@ function renderDetailView() {
       makeLink(reviewsUrl, 'Ver reseñas y comentarios'),
       makeLink(directionsUrl, 'Cómo llegar')
     );
+
+    const contribLink = makeLink(
+      'https://www.google.com/maps/contrib/',
+      'Ver mis reseñas en Google Maps'
+    );
+    contribLink.style.gridColumn = '1 / -1';
+    linksGrid.appendChild(contribLink);
 
     const linkForm = document.createElement('form');
     linkForm.className = 'upload-box';
@@ -2040,7 +2072,12 @@ function renderAuthModal(initialTab = 'login') {
     try {
       await cloudDB.signInWithGoogle();
     } catch (err) {
-      showToast(err.message || 'No se pudo iniciar con Google.', true);
+      const msg = String(err?.message || '');
+      if (msg.toLowerCase().includes('provider is not enabled')) {
+        showToast('Falta activar Google en Supabase (Authentication → Providers → Google).', true);
+      } else {
+        showToast(msg || 'No se pudo iniciar con Google.', true);
+      }
       googleBtn.disabled = false;
     }
   });
