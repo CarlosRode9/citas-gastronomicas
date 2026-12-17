@@ -1,0 +1,424 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="theme-color" content="#FAF5F0">
+  <title>Citas Gastronómicas — Mapa compartido</title>
+  <link rel="icon" type="image/webp" href="./assets/logo.webp">
+
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="preconnect" href="https://unpkg.com">
+  <link rel="preconnect" href="https://tiles.openfreemap.org">
+
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
+  <link rel="stylesheet" href="./css/styles.css">
+</head>
+<body>
+  <a href="#main-workspace" class="skip-link">Saltar al mapa y lugares</a>
+
+  <header class="topbar">
+    <div class="topbar-brand">
+      <div class="brand-mark">
+        <img src="./assets/logo.webp" alt="Logo de Citas Gastronómicas" width="38" height="38" fetchpriority="high">
+      </div>
+      <h1 class="brand-name" translate="no">Citas Gastronómicas</h1>
+
+      <div class="group-control">
+        <label for="group-select" class="sr-only">Grupo compartido activo</label>
+        <select id="group-select" name="activeGroup" class="topbar-select"></select>
+        <button type="button" id="btn-open-groups" class="btn-icon" aria-label="Administrar grupos e invitación" title="Grupos e invitación">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+            <circle cx="9" cy="7" r="4" stroke="currentColor" stroke-width="1.8"/>
+            <path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+          </svg>
+        </button>
+      </div>
+    </div>
+
+    <form id="address-search-form" class="address-search" role="search">
+      <label for="address-search-input" class="sr-only">Buscar restaurante o dirección en el mapa</label>
+      <input
+        id="address-search-input"
+        name="addressQuery"
+        type="search"
+        autocomplete="off"
+        placeholder="Buscar dirección o barrio en el mapa…"
+      >
+      <button type="submit" class="btn-search" id="btn-address-search">Buscar</button>
+    </form>
+
+    <div class="topbar-actions">
+      <button type="button" id="btn-open-cloud" class="btn-sync">
+        <span class="sync-dot" id="sync-status-dot" aria-hidden="true"></span>
+        <span id="sync-status-label">Local</span>
+      </button>
+
+      <button type="button" id="btn-open-auth" class="btn-login-top">
+        Iniciar sesión
+      </button>
+
+      <div class="account-pill" id="account-switcher-wrap">
+        <button type="button" id="btn-open-account" class="btn-account" aria-haspopup="dialog">
+          <span class="avatar-chip" id="active-user-avatar" aria-hidden="true">YO</span>
+          <span class="account-name" id="active-user-name">Yo</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main id="main-workspace" class="workspace">
+    <!-- Panel del mapa -->
+    <section class="map-stage" aria-label="Mapa interactivo de lugares">
+      <div id="map" class="leaflet-host" role="application" aria-label="Mapa de lugares para comer"></div>
+
+      <div class="map-toolbar">
+        <button type="button" id="btn-pin-mode" class="btn-primary-map" aria-pressed="false">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+          </svg>
+          <span id="pin-mode-label">Marcar lugar en el mapa</span>
+        </button>
+
+        <button type="button" id="btn-locate-me" class="btn-map-tool" aria-label="Centrar en mi ubicación actual" title="Centrar en mi ubicación">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <circle cx="12" cy="12" r="3" stroke="currentColor" stroke-width="1.8"/>
+            <path d="M12 2v3M12 19v3M2 12h3M19 12h3" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+            <circle cx="12" cy="12" r="7" stroke="currentColor" stroke-width="1.5"/>
+          </svg>
+        </button>
+
+        <button type="button" id="btn-fit-pins" class="btn-map-tool" aria-label="Ver todos los lugares marcados" title="Ver todos los pines">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+        </button>
+      </div>
+
+      <div id="pin-mode-banner" class="pin-banner" hidden role="status" aria-live="polite">
+        <span>Haz clic en el punto del mapa donde queda el lugar.</span>
+        <button type="button" id="btn-cancel-pin" class="btn-link-light">Cancelar</button>
+      </div>
+
+      <div id="search-results-popover" class="search-results" hidden role="region" aria-label="Resultados de búsqueda de dirección"></div>
+
+      <div class="map-bottom-bar">
+        <div class="map-legend" aria-label="Referencia de colores del mapa">
+          <span class="legend-item">
+            <span class="legend-swatch swatch-por-ir" aria-hidden="true"></span>
+            Por ir
+          </span>
+          <span class="legend-item">
+            <span class="legend-swatch swatch-visitado" aria-hidden="true"></span>
+            Visitado
+          </span>
+        </div>
+
+        <div class="map-style-switch" role="group" aria-label="Estilo visual del mapa">
+          <button type="button" class="map-style-btn is-active" data-map-style="positron" aria-pressed="true">Minimalista</button>
+          <button type="button" class="map-style-btn" data-map-style="liberty" aria-pressed="false">Detallado</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Panel lateral: lista, galería de fotos o detalle del lugar -->
+    <aside class="side-panel" id="side-panel" aria-label="Lugares, fotos y detalle">
+      <div id="panel-list-view" class="panel-view">
+        <div class="panel-header">
+          <nav class="panel-tabs" aria-label="Vistas del diario">
+            <button type="button" class="tab-btn is-active" data-tab="lugares" aria-selected="true">
+              Lugares <span class="tab-count" id="count-lugares">0</span>
+            </button>
+            <button type="button" class="tab-btn" data-tab="fotos" aria-selected="false">
+              Fotos <span class="tab-count" id="count-fotos">0</span>
+            </button>
+          </nav>
+
+          <div class="quick-accounts" id="quick-account-bar" aria-label="Cambiar cuenta activa"></div>
+        </div>
+
+        <div id="view-lugares" class="tab-section">
+          <div class="filter-bar">
+            <div class="filter-search-wrap">
+              <label for="list-filter-input" class="sr-only">Filtrar lugares guardados</label>
+              <input
+                id="list-filter-input"
+                name="placeFilter"
+                type="search"
+                autocomplete="off"
+                placeholder="Filtrar por nombre, barrio o plato…"
+              >
+            </div>
+
+            <div class="filter-chips" role="group" aria-label="Filtrar por estado">
+              <button type="button" class="chip is-active" data-status="todos">Todos</button>
+              <button type="button" class="chip" data-status="por_ir">Por ir</button>
+              <button type="button" class="chip" data-status="visitado">Visitados</button>
+              <button type="button" class="chip" data-status="favoritos">Favoritos</button>
+              <button type="button" class="chip" data-status="mios">Propuestos por mí</button>
+            </div>
+
+            <div class="filter-row-secondary">
+              <label for="category-filter" class="sr-only">Filtrar por categoría</label>
+              <select id="category-filter" name="categoryFilter" class="compact-select">
+                <option value="todas">Todas las categorías</option>
+                <option value="Parrilla">Parrilla</option>
+                <option value="Bodegón">Bodegón</option>
+                <option value="Pasta y pizza">Pasta y pizza</option>
+                <option value="Café y brunch">Café y brunch</option>
+                <option value="Bar y tragos">Bar y tragos</option>
+                <option value="Sushi y asiática">Sushi y asiática</option>
+                <option value="Cocina del mundo">Cocina del mundo</option>
+                <option value="Postres y helado">Postres y helado</option>
+                <option value="Restaurante">Otro restaurante</option>
+              </select>
+
+              <button type="button" id="btn-add-place-direct" class="btn-secondary-sm">
+                Agregar lugar
+              </button>
+            </div>
+          </div>
+
+          <div id="places-list" class="places-list" role="list"></div>
+        </div>
+
+        <div id="view-fotos" class="tab-section" hidden>
+          <div class="gallery-intro">
+            <p class="muted-note">Todas las fotos de platos subidas por el grupo.</p>
+          </div>
+          <div id="all-photos-grid" class="photo-masonry"></div>
+        </div>
+      </div>
+
+      <!-- Vista detalle del lugar -->
+      <div id="panel-detail-view" class="panel-view detail-view" hidden>
+        <div class="detail-topbar">
+          <button type="button" id="btn-back-to-list" class="btn-ghost-sm">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <path d="M15 18l-6-6 6-6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+            Volver a la lista
+          </button>
+          <div class="detail-top-actions">
+            <button type="button" id="btn-edit-place" class="btn-ghost-sm">Editar</button>
+            <button type="button" id="btn-delete-place" class="btn-danger-ghost-sm">Eliminar</button>
+          </div>
+        </div>
+
+        <div id="detail-content" class="detail-scroll"></div>
+      </div>
+    </aside>
+  </main>
+
+  <!-- Barra inferior para móvil -->
+  <nav class="mobile-switcher" aria-label="Alternar entre mapa y lista">
+    <button type="button" class="mobile-switch-btn is-active" data-mobile-view="map">Mapa</button>
+    <button type="button" class="mobile-switch-btn" data-mobile-view="panel">Lugares y fotos</button>
+  </nav>
+
+  <!-- Modal: Crear o editar lugar -->
+  <dialog id="modal-place" class="app-dialog" aria-labelledby="modal-place-title">
+    <form id="form-place" class="dialog-body" method="dialog" novalidate>
+      <div class="dialog-header">
+        <h2 id="modal-place-title">Nuevo lugar para comer</h2>
+        <button type="button" class="btn-icon" data-close-dialog="modal-place" aria-label="Cerrar ventana">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <path d="M18 6L6 18M6 6l12 12" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+          </svg>
+        </button>
+      </div>
+
+      <input type="hidden" id="place-id" name="id">
+
+      <div class="form-grid">
+        <div class="field field-full">
+          <label for="place-name">Nombre del lugar</label>
+          <input id="place-name" name="name" type="text" required autocomplete="off" placeholder="Ej. La Cabrera, Café Registrado…">
+          <p class="field-error" id="error-place-name" hidden></p>
+        </div>
+
+        <div class="field field-full">
+          <label for="place-address">Dirección</label>
+          <input id="place-address" name="address" type="text" autocomplete="street-address" placeholder="Ej. Av. Corrientes 1320…">
+        </div>
+
+        <div class="field">
+          <label for="place-neighborhood">Barrio o zona</label>
+          <input id="place-neighborhood" name="neighborhood" type="text" autocomplete="off" placeholder="Ej. Palermo, Centro…">
+        </div>
+
+        <div class="field">
+          <label for="place-category">Categoría</label>
+          <select id="place-category" name="category">
+            <option value="Parrilla">Parrilla</option>
+            <option value="Bodegón">Bodegón</option>
+            <option value="Pasta y pizza">Pasta y pizza</option>
+            <option value="Café y brunch">Café y brunch</option>
+            <option value="Bar y tragos">Bar y tragos</option>
+            <option value="Sushi y asiática">Sushi y asiática</option>
+            <option value="Cocina del mundo">Cocina del mundo</option>
+            <option value="Postres y helado">Postres y helado</option>
+            <option value="Restaurante" selected>Restaurante</option>
+          </select>
+        </div>
+
+        <div class="field">
+          <label for="place-status">Estado</label>
+          <select id="place-status" name="status">
+            <option value="por_ir">Por ir juntos</option>
+            <option value="visitado">Ya visitado</option>
+          </select>
+        </div>
+
+        <div class="field">
+          <label for="place-price">Nivel de precio</label>
+          <select id="place-price" name="priceTier">
+            <option value="1">$ Económico</option>
+            <option value="2" selected>$$ Moderado</option>
+            <option value="3">$$$ Especial</option>
+            <option value="4">$$$$ Alta cocina</option>
+          </select>
+        </div>
+
+        <div class="field">
+          <label for="place-lat">Latitud</label>
+          <input id="place-lat" name="lat" type="number" step="any" inputmode="decimal" required placeholder="-34.5861…">
+          <p class="field-error" id="error-place-lat" hidden></p>
+        </div>
+
+        <div class="field">
+          <label for="place-lng">Longitud</label>
+          <input id="place-lng" name="lng" type="number" step="any" inputmode="decimal" required placeholder="-58.4258…">
+          <p class="field-error" id="error-place-lng" hidden></p>
+        </div>
+
+        <div class="field field-full">
+          <label class="checkbox-label">
+            <input id="place-favorite" name="favorite" type="checkbox">
+            <span>Marcar como favorito del grupo</span>
+          </label>
+        </div>
+
+        <div class="field field-full" id="initial-note-wrap">
+          <label for="place-initial-dish">Plato recomendado o por probar (opcional)</label>
+          <input id="place-initial-dish" name="initialDish" type="text" autocomplete="off" placeholder="Ej. Ravioles de ossobuco, tiramisú…">
+        </div>
+
+        <div class="field field-full" id="initial-review-wrap">
+          <label for="place-initial-note">Tu recomendación o nota inicial (opcional)</label>
+          <textarea id="place-initial-note" name="initialNote" rows="3" placeholder="Ej. Me lo recomendaron para festejar un aniversario…"></textarea>
+        </div>
+      </div>
+
+      <div class="dialog-footer">
+        <button type="button" class="btn-ghost" data-close-dialog="modal-place">Cancelar</button>
+        <button type="submit" class="btn-primary" id="btn-submit-place">Guardar lugar</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Modal: Cuentas (Local o Perfil en la nube) -->
+  <dialog id="modal-accounts" class="app-dialog" aria-labelledby="modal-accounts-title">
+    <div class="dialog-body">
+      <div class="dialog-header">
+        <h2 id="modal-accounts-title">Cuentas del grupo</h2>
+        <button type="button" class="btn-icon" data-close-dialog="modal-accounts" aria-label="Cerrar ventana">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <path d="M18 6L6 18M6 6l12 12" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+          </svg>
+        </button>
+      </div>
+
+      <div id="accounts-modal-content" class="stack-md"></div>
+    </div>
+  </dialog>
+
+  <!-- Modal: Grupos e invitación -->
+  <dialog id="modal-groups" class="app-dialog" aria-labelledby="modal-groups-title">
+    <div class="dialog-body">
+      <div class="dialog-header">
+        <h2 id="modal-groups-title">Grupos compartidos</h2>
+        <button type="button" class="btn-icon" data-close-dialog="modal-groups" aria-label="Cerrar ventana">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <path d="M18 6L6 18M6 6l12 12" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+          </svg>
+        </button>
+      </div>
+
+      <div id="groups-modal-content" class="stack-md"></div>
+    </div>
+  </dialog>
+
+  <!-- Modal: Iniciar sesión o crear cuenta (Usuario/Contraseña o Google) -->
+  <dialog id="modal-auth" class="app-dialog dialog-auth" aria-labelledby="modal-auth-title">
+    <div class="dialog-body">
+      <div class="dialog-header">
+        <div class="auth-header-brand">
+          <div class="brand-mark brand-mark-sm">
+            <img src="./assets/logo.webp" alt="" width="34" height="34">
+          </div>
+          <h2 id="modal-auth-title">Entra a Citas Gastronómicas</h2>
+        </div>
+        <button type="button" class="btn-icon" data-close-dialog="modal-auth" aria-label="Cerrar ventana">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <path d="M18 6L6 18M6 6l12 12" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+          </svg>
+        </button>
+      </div>
+
+      <div id="auth-modal-content" class="stack-md"></div>
+    </div>
+  </dialog>
+
+  <!-- Modal: Sincronización en la nube (Supabase) y Respaldo Local -->
+  <dialog id="modal-cloud" class="app-dialog dialog-wide" aria-labelledby="modal-cloud-title">
+    <div class="dialog-body">
+      <div class="dialog-header">
+        <h2 id="modal-cloud-title">Almacenamiento y sincronización</h2>
+        <button type="button" class="btn-icon" data-close-dialog="modal-cloud" aria-label="Cerrar ventana">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <path d="M18 6L6 18M6 6l12 12" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+          </svg>
+        </button>
+      </div>
+
+      <div id="cloud-modal-content" class="stack-md"></div>
+    </div>
+  </dialog>
+
+  <!-- Modal: Confirmación de acción destructiva -->
+  <dialog id="modal-confirm" class="app-dialog dialog-sm" aria-labelledby="confirm-title">
+    <div class="dialog-body">
+      <h2 id="confirm-title">Confirmar eliminación</h2>
+      <p id="confirm-message" class="muted-note"></p>
+      <div class="dialog-footer">
+        <button type="button" class="btn-ghost" id="btn-confirm-cancel">Cancelar</button>
+        <button type="button" class="btn-danger" id="btn-confirm-accept">Eliminar</button>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- Modal: Lightbox de foto -->
+  <dialog id="modal-lightbox" class="lightbox-dialog" aria-label="Vista ampliada de foto">
+    <div class="lightbox-frame">
+      <button type="button" class="btn-lightbox-close" data-close-dialog="modal-lightbox" aria-label="Cerrar foto">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <path d="M18 6L6 18M6 6l12 12" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+        </svg>
+      </button>
+      <figure class="lightbox-figure">
+        <img id="lightbox-img" src="" alt="" width="900" height="675">
+        <figcaption id="lightbox-caption"></figcaption>
+      </figure>
+    </div>
+  </dialog>
+
+  <div id="toast-region" class="toast-region" aria-live="polite" aria-atomic="true"></div>
+
+  <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+  <script type="module" src="./js/app.js"></script>
+</body>
+</html>
