@@ -220,6 +220,7 @@ export const cloudDB = {
     const fallbackUsername =
       meta.username || (user.email ? user.email.split('@')[0] : '');
     const fallbackColor = meta.color || '#E05A47';
+    const fallbackPinStyle = meta.pin_style || 'cubiertos';
 
     const { data: inserted, error } = await client
       .from('profiles')
@@ -228,6 +229,7 @@ export const cloudDB = {
         display_name: fallbackName,
         username: fallbackUsername,
         avatar_url: googleAvatar,
+        pin_style: fallbackPinStyle,
         color: fallbackColor,
       })
       .select()
@@ -294,7 +296,7 @@ export const cloudDB = {
 
     const { data: allMembers, error: allMemErr } = await client
       .from('group_members')
-      .select('group_id, user_id, profiles(id, display_name, username, avatar_url, color)')
+      .select('group_id, user_id, profiles(id, display_name, username, avatar_url, pin_style, color)')
       .in('group_id', groupIds);
 
     if (allMemErr) throw allMemErr;
@@ -315,6 +317,7 @@ export const cloudDB = {
           name,
           username: row.profiles.username || '',
           avatarUrl: row.profiles.avatar_url || '',
+          pinStyle: row.profiles.pin_style || 'cubiertos',
           email: row.profiles.id === sessionUser.id ? sessionUser.email || '' : '',
           color: row.profiles.color || '#E05A47',
           initials: name.slice(0, 2).toUpperCase(),
@@ -399,6 +402,7 @@ export const cloudDB = {
       category: p.category || 'Restaurante',
       priceTier: p.price_tier || 2,
       favorite: Boolean(p.favorite),
+      googleMapsUrl: p.google_maps_url || '',
       recommendedBy: p.recommended_by || p.created_by,
       createdBy: p.created_by,
       createdAt: p.created_at,
@@ -432,6 +436,7 @@ export const cloudDB = {
       category: place.category,
       price_tier: place.priceTier,
       favorite: place.favorite,
+      google_maps_url: place.googleMapsUrl || '',
       recommended_by: place.recommendedBy,
       created_by: place.createdBy,
       updated_at: new Date().toISOString(),
@@ -521,12 +526,33 @@ export const cloudDB = {
     if (error) throw error;
   },
 
-  async updateProfile({ userId, name, color }) {
+  async updateProfile({ userId, name, color, pinStyle, avatarUrl }) {
     const client = await this.getClient();
+    const patch = {};
+    if (name !== undefined) patch.display_name = name;
+    if (color !== undefined) patch.color = color;
+    if (pinStyle !== undefined) patch.pin_style = pinStyle;
+    if (avatarUrl !== undefined) patch.avatar_url = avatarUrl;
     const { error } = await client
       .from('profiles')
-      .update({ display_name: name, color })
+      .update(patch)
       .eq('id', userId);
     if (error) throw error;
+  },
+
+  async uploadAvatar({ userId, dataUrl }) {
+    const client = await this.getClient();
+    const blob = dataUrlToBlob(dataUrl);
+    const fileName = `${userId}/avatar_${Date.now()}.jpg`;
+
+    const { error: uploadErr } = await client.storage
+      .from('avatars')
+      .upload(fileName, blob, { contentType: 'image/jpeg', upsert: true });
+
+    if (uploadErr) throw uploadErr;
+
+    const { data: urlData } = client.storage.from('avatars').getPublicUrl(fileName);
+    await this.updateProfile({ userId, avatarUrl: urlData.publicUrl });
+    return urlData.publicUrl;
   },
 };
