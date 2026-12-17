@@ -49,6 +49,8 @@ export function createInitialSeed() {
         name: 'Yo',
         email: '',
         color: '#E05A47',
+        pinStyle: 'cubiertos',
+        avatarUrl: '',
         initials: 'YO',
       },
       {
@@ -56,6 +58,8 @@ export function createInitialSeed() {
         name: 'Mi novia',
         email: '',
         color: '#F4A261',
+        pinStyle: 'logo',
+        avatarUrl: '',
         initials: 'MN',
       },
     ],
@@ -262,6 +266,30 @@ export const localDB = {
     };
   },
 };
+
+export function compressAvatarFile(file, size = 256, quality = 0.85) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('No se pudo leer la foto de perfil.'));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => reject(new Error('El archivo seleccionado no es una imagen válida.'));
+      img.onload = () => {
+        const minSide = Math.min(img.width, img.height);
+        const sx = Math.round((img.width - minSide) / 2);
+        const sy = Math.round((img.height - minSide) / 2);
+        const canvas = document.createElement('canvas');
+        canvas.width = size;
+        canvas.height = size;
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(img, sx, sy, minSide, minSide, 0, 0, size, size);
+        resolve(canvas.toDataURL('image/jpeg', quality));
+      };
+      img.src = reader.result;
+    };
+    reader.readAsDataURL(file);
+  });
+}
 
 export function compressImageFile(file, maxDimension = 1280, quality = 0.82) {
   return new Promise((resolve, reject) => {
