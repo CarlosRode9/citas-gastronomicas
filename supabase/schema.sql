@@ -9,6 +9,7 @@ create table if not exists public.profiles (
   display_name text not null default 'Cuenta',
   username text default '',
   avatar_url text default '',
+  pin_style text not null default 'cubiertos',
   color text not null default '#E05A47',
   created_at timestamptz not null default now()
 );
@@ -48,6 +49,7 @@ create table if not exists public.places (
   category text not null default 'Restaurante',
   price_tier smallint not null default 2 check (price_tier between 1 and 4),
   favorite boolean not null default false,
+  google_maps_url text default '',
   recommended_by uuid references public.profiles(id) on delete set null,
   created_by uuid references public.profiles(id) on delete set null,
   created_at timestamptz not null default now(),
