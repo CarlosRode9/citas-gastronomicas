@@ -1124,6 +1124,26 @@ button {
   color: var(--accent-saffron);
 }
 
+.review-match-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 0.73rem;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #FEF3E6;
+  color: var(--accent-amber-ink);
+  border: 1px solid rgba(244, 162, 97, 0.55);
+  font-variant-numeric: tabular-nums;
+}
+
+.review-match-badge.is-pending {
+  background: var(--paper);
+  color: var(--ink-muted);
+  border-color: var(--border);
+}
+
 /* Gallery tab */
 .gallery-intro {
   padding: 12px 16px 6px;
