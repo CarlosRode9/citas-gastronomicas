@@ -5,11 +5,123 @@ const MAP_STYLES = {
 
 const MAP_STYLE_STORAGE_KEY = 'citas_map_style_v1';
 
+export const PIN_STYLES = [
+  { id: 'cubiertos', label: 'Cubiertos' },
+  { id: 'logo', label: 'Corazón logo' },
+  { id: 'clasico', label: 'Punto común' },
+  { id: 'copa', label: 'Brindis' },
+  { id: 'avatar', label: 'Mi foto' },
+];
+
+export function renderPinHtml({
+  pinStyle = 'cubiertos',
+  outerColor = '#E05A47',
+  innerColor = '#FAF5F0',
+  favorite = false,
+  avatarUrl = '',
+  sizeClass = 'modern-marker-pin',
+}) {
+  const favDot = favorite
+    ? '<circle cx="29" cy="7" r="5" fill="#F4A261" stroke="#2B1E1A" stroke-width="1.4"/>'
+    : '';
+
+  if (pinStyle === 'avatar' && avatarUrl) {
+    const safeUrl = avatarUrl.replace(/"/g, '&quot;');
+    return `
+      <div class="${sizeClass} modern-marker-pin-avatar" style="--pin-ring:${outerColor}">
+        <img src="${safeUrl}" alt="" width="30" height="30" referrerPolicy="no-referrer">
+        ${favorite ? '<span class="pin-fav-badge" aria-hidden="true"></span>' : ''}
+      </div>
+    `;
+  }
+
+  let centerGlyph = `<circle cx="18" cy="16" r="5.2" fill="${innerColor}" stroke="#FAF5F0" stroke-width="1.8"/>`;
+
+  if (pinStyle === 'cubiertos') {
+    centerGlyph = `
+      <g stroke="#FAF5F0" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" fill="none">
+        <path d="M14.2 10.5v4.3m-1.6-4.3v3a1.6 1.6 0 0 0 3.2 0v-3m-1.6 4.3v6.2"/>
+        <path d="M21.8 10.5c1.5 0 2.3 1.5 2.3 3.3 0 1.4-.7 2.5-1.7 2.8v4.4h-1.2v-4.4c-1-.3-1.7-1.4-1.7-2.8 0-1.8.8-3.3 2.3-3.3Z" fill="#FAF5F0" stroke="none"/>
+      </g>
+    `;
+  } else if (pinStyle === 'logo') {
+    centerGlyph = `
+      <circle cx="18" cy="16" r="8.6" fill="#FAF5F0"/>
+      <path d="M18 21.8c-3.8-2.4-6-4.7-6-7.1a3.2 3.2 0 0 1 5.6-2.1l.4.5.4-.5a3.2 3.2 0 0 1 5.6 2.1c0 2.4-2.2 4.7-6 7.1Z" fill="#E05A47"/>
+      <path d="M18 21.8c3.8-2.4 6-4.7 6-7.1a3.2 3.2 0 0 0-5.6-2.1l-.4.5v8.7Z" fill="#F4A261"/>
+      <circle cx="18" cy="10.2" r="1.4" fill="#2B1E1A"/>
+    `;
+  } else if (pinStyle === 'copa') {
+    centerGlyph = `
+      <g stroke="#FAF5F0" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" fill="none">
+        <path d="M14 10.5h8l-.8 4.4a3.2 3.2 0 0 1-6.4 0L14 10.5Z" fill="#FAF5F0" fill-opacity="0.22"/>
+        <path d="M18 17.7v4.3M15.2 22h5.6"/>
+      </g>
+    `;
+  }
+
+  return `
+    <svg class="${sizeClass}" viewBox="0 0 36 44" fill="none" aria-hidden="true">
+      <path d="M18 2C9.95 2 3.5 8.45 3.5 16.5c0 10.5 14.5 24.5 14.5 24.5s14.5-14 14.5-24.5C32.5 8.45 26.05 2 18 2Z"
+            fill="${outerColor}" stroke="#FAF5F0" stroke-width="2.4"/>
+      ${centerGlyph}
+      ${favDot}
+    </svg>
+  `;
+}
+
+export function parseGoogleMapsUrl(rawUrl) {
+  const text = (rawUrl || '').trim();
+  if (!text) return null;
+
+  let lat = null;
+  let lng = null;
+  let name = '';
+
+  // Pattern 1: !3dLAT!4dLNG (most accurate pin coordinates in Google Maps URLs)
+  const bangMatch = text.match(/!3d(-?\d+\.\d+)!4d(-?\d+\.\d+)/);
+  if (bangMatch) {
+    lat = Number(Number(bangMatch[1]).toFixed(6));
+    lng = Number(Number(bangMatch[2]).toFixed(6));
+  }
+
+  // Pattern 2: @lat,lng,zoom
+  if (lat === null) {
+    const atMatch = text.match(/@(-?\d+\.\d+),(-?\d+\.\d+)/);
+    if (atMatch) {
+      lat = Number(Number(atMatch[1]).toFixed(6));
+      lng = Number(Number(atMatch[2]).toFixed(6));
+    }
+  }
+
+  // Pattern 3: ?q=lat,lng or query=lat,lng
+  if (lat === null) {
+    const qMatch = text.match(/[?&](?:q|query)=(-?\d+\.\d+),(-?\d+\.\d+)/);
+    if (qMatch) {
+      lat = Number(Number(qMatch[1]).toFixed(6));
+      lng = Number(Number(qMatch[2]).toFixed(6));
+    }
+  }
+
+  // Extract place name from /maps/place/Name+Here/
+  const placeMatch = text.match(/\/maps\/place\/([^/@?]+)/);
+  if (placeMatch) {
+    try {
+      name = decodeURIComponent(placeMatch[1].replace(/\+/g, ' ')).trim();
+    } catch {
+      name = placeMatch[1].replace(/\+/g, ' ').trim();
+    }
+  }
+
+  return { lat, lng, name, url: text };
+}
+
 export class MapController {
   constructor(containerId, callbacks) {
     this.containerId = containerId;
     this.callbacks = callbacks;
     this.markers = new Map();
+    this.userLocationMarker = null;
     this.pinMode = false;
     this.selectedId = null;
     this.currentStyle = localStorage.getItem(MAP_STYLE_STORAGE_KEY) || 'positron';
@@ -48,6 +160,27 @@ export class MapController {
     this.map.setStyle(MAP_STYLES[styleKey]);
   }
 
+  setUserLocation(lat, lng) {
+    if (this.userLocationMarker) {
+      this.userLocationMarker.setLngLat([Number(lng), Number(lat)]);
+      return;
+    }
+    const el = document.createElement('div');
+    el.className = 'user-location-marker';
+    el.setAttribute('role', 'img');
+    el.setAttribute('aria-label', 'Tu ubicación actual');
+    el.innerHTML = `
+      <span class="user-location-pulse" aria-hidden="true"></span>
+      <span class="user-location-dot" aria-hidden="true"></span>
+    `;
+    this.userLocationMarker = new maplibregl.Marker({
+      element: el,
+      anchor: 'center',
+    })
+      .setLngLat([Number(lng), Number(lat)])
+      .addTo(this.map);
+  }
+
   setPinMode(enabled) {
     this.pinMode = Boolean(enabled);
     const el = document.getElementById(this.containerId);
@@ -57,26 +190,28 @@ export class MapController {
     this.callbacks.onPinModeChange(this.pinMode);
   }
 
-  buildMarkerElement(place, authorColor, isSelected) {
+  buildMarkerElement(place, author, isSelected) {
     const outerColor = place.status === 'visitado' ? '#2B1E1A' : '#E05A47';
-    const innerColor = authorColor || '#FAF5F0';
-    const favoriteStar = place.favorite
-      ? '<circle cx="27" cy="7" r="5" fill="#F4A261" stroke="#2B1E1A" stroke-width="1.4"/>'
-      : '';
+    const innerColor = author?.color || '#FAF5F0';
+    const pinStyle = author?.pinStyle || 'cubiertos';
 
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = `modern-marker${isSelected ? ' is-selected' : ''}`;
-    btn.setAttribute('aria-label', `${place.name}, ${place.status === 'visitado' ? 'Visitado' : 'Por ir'}`);
-    btn.innerHTML = `
-      <svg class="modern-marker-pin" viewBox="0 0 34 42" fill="none" aria-hidden="true">
-        <path d="M17 2C9.27 2 3 8.27 3 16c0 10.2 14 23.5 14 23.5S31 26.2 31 16C31 8.27 24.73 2 17 2Z"
-              fill="${outerColor}" stroke="#FAF5F0" stroke-width="2.5"/>
-        <circle cx="17" cy="15.5" r="5.5" fill="${innerColor}" stroke="#FAF5F0" stroke-width="2"/>
-        ${favoriteStar}
-      </svg>
-      <span class="modern-marker-label"></span>
-    `;
+    btn.setAttribute(
+      'aria-label',
+      `${place.name}, ${place.status === 'visitado' ? 'Visitado' : 'Por ir'}`
+    );
+
+    const pinMarkup = renderPinHtml({
+      pinStyle,
+      outerColor,
+      innerColor,
+      favorite: Boolean(place.favorite),
+      avatarUrl: author?.avatarUrl || '',
+    });
+
+    btn.innerHTML = `${pinMarkup}<span class="modern-marker-label"></span>`;
     btn.querySelector('.modern-marker-label').textContent = place.name;
 
     btn.addEventListener('click', (e) => {
@@ -114,7 +249,6 @@ export class MapController {
   syncPlaces(places, usersById, selectedPlaceId) {
     this.selectedId = selectedPlaceId;
 
-    // Rebuild cleanly so label/color/selected state are always in sync
     for (const marker of this.markers.values()) {
       marker.remove();
     }
@@ -124,7 +258,7 @@ export class MapController {
       if (Number.isNaN(Number(place.lat)) || Number.isNaN(Number(place.lng))) continue;
       const author = usersById.get(place.recommendedBy || place.createdBy);
       const isSelected = place.id === selectedPlaceId;
-      const el = this.buildMarkerElement(place, author?.color, isSelected);
+      const el = this.buildMarkerElement(place, author, isSelected);
 
       const popup = new maplibregl.Popup({
         offset: [0, -34],
