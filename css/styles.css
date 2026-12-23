@@ -1,11 +1,14 @@
 :root {
+  color-scheme: light;
   --paper: #FAF5F0;
   --surface: #FFFDFB;
   --surface-subtle: #F3EAE1;
+  --card-hover: #FFFBF7;
   --ink: #2B1E1A;
   --ink-muted: #6E5850;
   --border: #E6D9CD;
   --border-strong: #CFBCAE;
+  --on-accent: #FFFFFF;
 
   --accent-coral: #E05A47;
   --accent-coral-hover: #C84836;
@@ -16,7 +19,20 @@
   --danger: #B42318;
   --danger-bg: #FEF3F2;
 
-  /* Compatibility aliases mapped to the warm brand palette */
+  --coral-tint-bg: #FDEAE6;
+  --coral-tint-ink: #B43E2D;
+  --amber-tint-bg: #FEF3E6;
+  --notif-unread-bg: #FEF6F4;
+  --badge-visitado-bg: #EFE7E1;
+  --badge-visitado-ink: #2B1E1A;
+  --swatch-visitado: #2B1E1A;
+
+  --map-bg: #F3ECE4;
+  --map-filter: sepia(0.08) saturate(0.95);
+  --glass-bg: rgba(255, 253, 251, 0.92);
+  --glass-border: rgba(207, 188, 174, 0.85);
+
+  /* Compatibility aliases */
   --accent-olive: var(--accent-coral);
   --accent-olive-hover: var(--accent-coral-hover);
   --accent-fig: var(--accent-espresso);
@@ -31,6 +47,80 @@
   --radius-lg: 16px;
   --topbar-h: 64px;
   --focus-ring: 0 0 0 3px rgba(224, 90, 71, 0.25);
+}
+
+/* Tema 2: Modo Oscuro (Espresso Nocturno) */
+html[data-theme="oscuro"] {
+  color-scheme: dark;
+  --paper: #161210;
+  --surface: #211B18;
+  --surface-subtle: #2C2420;
+  --card-hover: #28201D;
+  --ink: #F6EFEA;
+  --ink-muted: #B6A399;
+  --border: #362C27;
+  --border-strong: #4D3F38;
+  --on-accent: #FFFFFF;
+
+  --accent-coral: #EB6854;
+  --accent-coral-hover: #F27D6B;
+  --accent-amber: #F5AE70;
+  --accent-amber-ink: #F5AE70;
+  --accent-espresso: #3D312C;
+  --accent-espresso-hover: #52423B;
+  --danger: #F06A5E;
+  --danger-bg: rgba(240, 106, 94, 0.16);
+
+  --coral-tint-bg: rgba(235, 104, 84, 0.18);
+  --coral-tint-ink: #F89B8C;
+  --amber-tint-bg: rgba(245, 174, 112, 0.15);
+  --notif-unread-bg: rgba(235, 104, 84, 0.13);
+  --badge-visitado-bg: rgba(79, 157, 120, 0.22);
+  --badge-visitado-ink: #89D8B2;
+  --swatch-visitado: #4F9D78;
+
+  --map-bg: #1B1614;
+  --map-filter: none;
+  --glass-bg: rgba(33, 27, 24, 0.9);
+  --glass-border: rgba(77, 63, 56, 0.92);
+  --focus-ring: 0 0 0 3px rgba(235, 104, 84, 0.32);
+}
+
+/* Tema 3: Colores Pasteles (Brunch Pastel) */
+html[data-theme="pastel"] {
+  color-scheme: light;
+  --paper: #F6F4FA;
+  --surface: #FFFFFF;
+  --surface-subtle: #EDEAF7;
+  --card-hover: #FAF8FE;
+  --ink: #2E293B;
+  --ink-muted: #6C6482;
+  --border: #DFD9EE;
+  --border-strong: #C6BFE0;
+  --on-accent: #FFFFFF;
+
+  --accent-coral: #DF6A8A;
+  --accent-coral-hover: #CC5576;
+  --accent-amber: #F5BE91;
+  --accent-amber-ink: #995826;
+  --accent-espresso: #3F3752;
+  --accent-espresso-hover: #53496B;
+  --danger: #C83A54;
+  --danger-bg: #FDF0F3;
+
+  --coral-tint-bg: #FCE9F0;
+  --coral-tint-ink: #A63A5A;
+  --amber-tint-bg: #FFF1E4;
+  --notif-unread-bg: #FDF0F5;
+  --badge-visitado-bg: #E2F4EC;
+  --badge-visitado-ink: #256B4E;
+  --swatch-visitado: #569E82;
+
+  --map-bg: #EEEBF6;
+  --map-filter: hue-rotate(-14deg) saturate(0.88) brightness(1.02);
+  --glass-bg: rgba(255, 255, 255, 0.92);
+  --glass-border: rgba(198, 191, 224, 0.9);
+  --focus-ring: 0 0 0 3px rgba(223, 106, 138, 0.26);
 }
 
 *,
@@ -281,10 +371,16 @@ button {
   background: var(--paper);
 }
 
+select,
+select option {
+  background-color: var(--surface);
+  color: var(--ink);
+}
+
 .btn-login-top {
   border: 0;
   background: var(--accent-coral);
-  color: var(--surface);
+  color: var(--on-accent);
   border-radius: 999px;
   padding: 7px 14px;
   font-size: 0.84rem;
@@ -306,7 +402,7 @@ button {
   height: 28px;
   border-radius: 50%;
   background: var(--accent-olive);
-  color: var(--surface);
+  color: var(--on-accent);
   display: inline-grid;
   place-items: center;
   font-size: 0.72rem;
@@ -415,14 +511,63 @@ button {
   transition: border-color 130ms ease, background-color 130ms ease;
 }
 
+.btn-theme {
+  border-radius: 999px;
+  width: 36px;
+  height: 36px;
+}
+
+.theme-picker-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.theme-card-btn {
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--ink);
+  border-radius: var(--radius-sm);
+  padding: 9px 8px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  transition: border-color 130ms ease, background-color 130ms ease;
+}
+
+.theme-card-btn:hover {
+  border-color: var(--border-strong);
+}
+
+.theme-card-btn.is-active {
+  border-color: var(--accent-coral);
+  background: var(--coral-tint-bg);
+}
+
+.theme-swatches {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.theme-swatch-dot {
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  border: 1px solid rgba(128, 128, 128, 0.32);
+}
+
 .notif-card:hover {
   border-color: var(--border-strong);
-  background: #FFFBF7;
+  background: var(--card-hover);
 }
 
 .notif-card.is-unread {
   border-left: 3px solid var(--accent-coral);
-  background: #FEF6F4;
+  background: var(--notif-unread-bg);
 }
 
 .notif-card-title {
@@ -469,7 +614,7 @@ button {
   position: relative;
   min-width: 0;
   height: 100%;
-  background: #F3ECE4;
+  background: var(--map-bg);
 }
 
 .leaflet-host {
@@ -479,7 +624,7 @@ button {
 }
 
 .leaflet-host .maplibregl-canvas {
-  filter: sepia(0.08) saturate(0.95);
+  filter: var(--map-filter);
 }
 
 .leaflet-host.is-pinning .maplibregl-canvas-container {
@@ -501,7 +646,7 @@ button {
   align-items: center;
   gap: 8px;
   background: var(--accent-olive);
-  color: var(--surface);
+  color: var(--on-accent);
   border: 1px solid var(--accent-olive-hover);
   border-radius: var(--radius-md);
   padding: 9px 14px;
@@ -524,8 +669,8 @@ button {
   width: 38px;
   height: 38px;
   border-radius: var(--radius-md);
-  border: 1px solid rgba(207, 188, 174, 0.85);
-  background: rgba(255, 253, 251, 0.9);
+  border: 1px solid var(--glass-border);
+  background: var(--glass-bg);
   backdrop-filter: blur(10px);
   -webkit-backdrop-filter: blur(10px);
   color: var(--ink);
@@ -634,10 +779,10 @@ button {
 }
 
 .map-legend {
-  background: rgba(255, 253, 251, 0.9);
+  background: var(--glass-bg);
   backdrop-filter: blur(10px);
   -webkit-backdrop-filter: blur(10px);
-  border: 1px solid rgba(207, 188, 174, 0.85);
+  border: 1px solid var(--glass-border);
   border-radius: 999px;
   padding: 7px 14px;
   display: flex;
@@ -652,10 +797,10 @@ button {
   display: inline-flex;
   align-items: center;
   gap: 2px;
-  background: rgba(255, 253, 251, 0.9);
+  background: var(--glass-bg);
   backdrop-filter: blur(10px);
   -webkit-backdrop-filter: blur(10px);
-  border: 1px solid rgba(207, 188, 174, 0.85);
+  border: 1px solid var(--glass-border);
   border-radius: 999px;
   padding: 3px;
   box-shadow: 0 4px 14px rgba(43, 30, 26, 0.1);
@@ -696,7 +841,7 @@ button {
 }
 
 .swatch-visitado {
-  background: var(--accent-espresso);
+  background: var(--swatch-visitado);
 }
 
 /* Modern MapLibre floating markers */
@@ -813,9 +958,9 @@ button {
   top: calc(100% + 2px);
   left: 50%;
   transform: translateX(-50%);
-  background: rgba(255, 253, 251, 0.94);
+  background: var(--glass-bg);
   color: var(--ink);
-  border: 1px solid rgba(207, 188, 174, 0.9);
+  border: 1px solid var(--glass-border);
   border-radius: 999px;
   padding: 2px 9px;
   font-family: var(--font-display);
@@ -838,11 +983,42 @@ button {
 
 .maplibregl-ctrl-group {
   border-radius: var(--radius-md) !important;
-  border: 1px solid rgba(207, 188, 174, 0.85) !important;
-  background: rgba(255, 253, 251, 0.92) !important;
+  border: 1px solid var(--glass-border) !important;
+  background: var(--glass-bg) !important;
   backdrop-filter: blur(10px);
   box-shadow: 0 4px 14px rgba(43, 30, 26, 0.12) !important;
   overflow: hidden;
+}
+
+.maplibregl-ctrl-attrib {
+  background: var(--glass-bg) !important;
+  color: var(--ink-muted) !important;
+  border: 1px solid var(--glass-border) !important;
+}
+
+.maplibregl-ctrl-attrib a {
+  color: var(--ink) !important;
+}
+
+html[data-theme="oscuro"] .maplibregl-ctrl-group button .maplibregl-ctrl-icon,
+html[data-theme="oscuro"] .maplibregl-ctrl-attrib-button {
+  filter: invert(0.92);
+}
+
+html[data-theme="oscuro"] .btn-search,
+html[data-theme="oscuro"] .map-style-btn.is-active,
+html[data-theme="oscuro"] .quick-user-btn.is-active {
+  background: var(--accent-coral);
+  border-color: var(--accent-coral);
+  color: var(--on-accent);
+}
+
+html[data-theme="oscuro"] .maplibregl-popup-anchor-bottom .maplibregl-popup-tip {
+  border-top-color: var(--surface) !important;
+}
+
+html[data-theme="oscuro"] .maplibregl-popup-anchor-top .maplibregl-popup-tip {
+  border-bottom-color: var(--surface) !important;
 }
 
 .maplibregl-popup-content {
@@ -877,7 +1053,7 @@ button {
 .map-popup-btn {
   border: 0;
   background: var(--accent-coral);
-  color: var(--surface);
+  color: var(--on-accent);
   padding: 6px 11px;
   border-radius: var(--radius-sm);
   font-size: 0.8rem;
@@ -1055,7 +1231,7 @@ button {
 .chip.is-active {
   background: var(--accent-olive);
   border-color: var(--accent-olive);
-  color: var(--surface);
+  color: var(--on-accent);
 }
 
 .filter-row-secondary {
@@ -1090,7 +1266,7 @@ button {
 
 .btn-secondary-sm:hover {
   background: var(--accent-olive);
-  color: var(--surface);
+  color: var(--on-accent);
 }
 
 /* Places List */
@@ -1120,7 +1296,7 @@ button {
 
 .place-item:hover {
   border-color: var(--border-strong);
-  background: #FFFBF7;
+  background: var(--card-hover);
 }
 
 .place-item.is-selected {
@@ -1205,13 +1381,13 @@ button {
 }
 
 .status-badge.is-por-ir {
-  background: #FDEAE6;
-  color: #B43E2D;
+  background: var(--coral-tint-bg);
+  color: var(--coral-tint-ink);
 }
 
 .status-badge.is-visitado {
-  background: #EFE7E1;
-  color: var(--accent-espresso);
+  background: var(--badge-visitado-bg);
+  color: var(--badge-visitado-ink);
 }
 
 .author-tag {
@@ -1244,7 +1420,7 @@ button {
   font-weight: 600;
   padding: 2px 8px;
   border-radius: 999px;
-  background: #FEF3E6;
+  background: var(--amber-tint-bg);
   color: var(--accent-amber-ink);
   border: 1px solid rgba(244, 162, 97, 0.55);
   font-variant-numeric: tabular-nums;
@@ -1439,7 +1615,7 @@ button {
 
 .pin-option.is-active {
   border-color: var(--accent-coral);
-  background: #FDEAE6;
+  background: var(--coral-tint-bg);
   color: var(--ink);
 }
 
@@ -1472,7 +1648,7 @@ button {
   height: 52px;
   border-radius: 50%;
   background: var(--accent-coral);
-  color: var(--surface);
+  color: var(--on-accent);
   display: inline-grid;
   place-items: center;
   font-size: 1rem;
@@ -1609,7 +1785,7 @@ button {
   justify-content: center;
   gap: 6px;
   background: var(--accent-olive);
-  color: var(--surface);
+  color: var(--on-accent);
   border-radius: var(--radius-sm);
   padding: 8px 12px;
   font-size: 0.84rem;
@@ -1705,7 +1881,7 @@ button {
 }
 
 .star-btn.is-active {
-  background: #FEF3E6;
+  background: var(--amber-tint-bg);
   border-color: var(--accent-amber);
   color: var(--accent-amber-ink);
 }
@@ -1714,7 +1890,7 @@ button {
 .btn-primary {
   border: 0;
   background: var(--accent-olive);
-  color: var(--surface);
+  color: var(--on-accent);
   border-radius: var(--radius-sm);
   padding: 9px 15px;
   font-size: 0.88rem;
@@ -1779,7 +1955,7 @@ button {
 .btn-danger {
   border: 0;
   background: var(--danger);
-  color: var(--surface);
+  color: var(--on-accent);
   border-radius: var(--radius-sm);
   padding: 9px 15px;
   font-size: 0.88rem;
@@ -1934,7 +2110,7 @@ button {
 }
 
 .auth-notice {
-  background: #FEF3E6;
+  background: var(--amber-tint-bg);
   border: 1px solid var(--accent-amber);
   color: var(--ink);
   border-radius: var(--radius-sm);
@@ -2351,7 +2527,7 @@ button {
 
   .mobile-switch-btn.is-active {
     color: var(--accent-coral);
-    background: #FDEAE6;
+    background: var(--coral-tint-bg);
     font-weight: 700;
   }
 
@@ -2452,9 +2628,10 @@ button {
     display: none;
   }
 
-  .btn-notif {
-    width: 33px;
-    height: 33px;
+  .btn-notif,
+  .btn-theme {
+    width: 32px;
+    height: 32px;
   }
 
   .btn-sync {
@@ -2465,6 +2642,11 @@ button {
   }
 
   #sync-status-label {
+    display: none;
+  }
+
+  /* On narrow phones, hide the separate sync dot while logged out (Configurar Supabase is inside Entrar) so group select has full room */
+  .btn-sync:not(.is-logged-in) {
     display: none;
   }
 

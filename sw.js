@@ -1,4 +1,4 @@
-const CACHE_NAME = 'citas-gastronomicas-v3';
+const CACHE_NAME = 'citas-gastronomicas-v4';
 const SHELL_ASSETS = [
   './',
   './index.html',

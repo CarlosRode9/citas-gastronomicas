@@ -17,10 +17,83 @@ const ACCOUNT_COLORS = [
   { hex: '#E05A47', label: 'Coral cita' },
   { hex: '#F4A261', label: 'Ámbar cálido' },
   { hex: '#2B1E1A', label: 'Café espresso' },
-  { hex: '#C4634D', label: 'Terracota cálida' },
-  { hex: '#B87A3D', label: 'Caramelo tostado' },
-  { hex: '#7A4B3A', label: 'Cacao suave' },
+  { hex: '#DF6A8A', label: 'Rosa pastel' },
+  { hex: '#569E82', label: 'Menta pastel' },
+  { hex: '#8E7CC3', label: 'Lavanda pastel' },
 ];
+
+const UI_THEME_KEY = 'citas_ui_theme_v1';
+const UI_THEMES = [
+  {
+    id: 'calido',
+    label: 'Cálido',
+    metaColor: '#FAF5F0',
+    swatches: ['#FAF5F0', '#E05A47', '#2B1E1A'],
+  },
+  {
+    id: 'oscuro',
+    label: 'Oscuro',
+    metaColor: '#161210',
+    swatches: ['#161210', '#EB6854', '#4F9D78'],
+  },
+  {
+    id: 'pastel',
+    label: 'Pasteles',
+    metaColor: '#F6F4FA',
+    swatches: ['#F6F4FA', '#DF6A8A', '#569E82'],
+  },
+];
+
+function getCurrentUiTheme() {
+  const saved = localStorage.getItem(UI_THEME_KEY);
+  return UI_THEMES.some((t) => t.id === saved) ? saved : 'calido';
+}
+
+function renderThemeIcon(themeId) {
+  const svg = document.getElementById('theme-icon-svg');
+  if (!svg) return;
+  if (themeId === 'oscuro') {
+    svg.innerHTML =
+      '<path d="M20.5 14.5A8.5 8.5 0 0 1 9.5 3.5a8.5 8.5 0 1 0 11 11Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>';
+  } else if (themeId === 'pastel') {
+    svg.innerHTML =
+      '<path d="M12 3a9 9 0 0 0 0 18c1.66 0 3-1.34 3-3 0-.78-.3-1.48-.78-2.01-.45-.5-.72-1.15-.72-1.82 0-1.48 1.2-2.67 2.67-2.67H18a3 3 0 0 0 3-3c0-3.04-4.03-5.5-9-5.5Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><circle cx="8" cy="10" r="1.2" fill="currentColor"/><circle cx="11.5" cy="7.5" r="1.2" fill="currentColor"/><circle cx="15.5" cy="9" r="1.2" fill="currentColor"/>';
+  } else {
+    svg.innerHTML =
+      '<circle cx="12" cy="12" r="4.2" stroke="currentColor" stroke-width="1.8"/><path d="M12 2.5v2.2M12 19.3v2.2M4.9 4.9l1.6 1.6M17.5 17.5l1.6 1.6M2.5 12h2.2M19.3 12h2.2M4.9 19.1l1.6-1.6M17.5 6.5l1.6-1.6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>';
+  }
+}
+
+function syncMapStyleButtonsUi() {
+  if (!app.map) return;
+  document.querySelectorAll('.map-style-btn').forEach((btn) => {
+    const active = btn.dataset.mapStyle === app.map.currentStyle;
+    btn.classList.toggle('is-active', active);
+    btn.setAttribute('aria-pressed', String(active));
+  });
+}
+
+function applyUiTheme(themeId, announce = false) {
+  const found = UI_THEMES.find((t) => t.id === themeId) || UI_THEMES[0];
+  document.documentElement.setAttribute('data-theme', found.id);
+  localStorage.setItem(UI_THEME_KEY, found.id);
+
+  const meta = document.getElementById('meta-theme-color');
+  if (meta) meta.setAttribute('content', found.metaColor);
+
+  renderThemeIcon(found.id);
+
+  if (app.map) {
+    app.map.setUiTheme(found.id);
+    syncMapStyleButtonsUi();
+  }
+  if (app.state) {
+    renderAll();
+  }
+  if (announce) {
+    showToast(`Tema aplicado: ${found.label}`);
+  }
+}
 
 function getAvatarInk(bgHex) {
   return bgHex && bgHex.toUpperCase() === '#F4A261' ? '#2B1E1A' : '#FFFDFB';
@@ -442,12 +515,15 @@ function renderTopbar() {
   const dot = document.getElementById('sync-status-dot');
   const label = document.getElementById('sync-status-label');
   const loginBtn = document.getElementById('btn-open-auth');
+  const syncBtn = document.getElementById('btn-open-cloud');
   if (app.mode === 'cloud') {
     dot.classList.add('is-cloud');
+    if (syncBtn) syncBtn.classList.add('is-logged-in');
     label.textContent = 'Nube activa';
     if (loginBtn) loginBtn.hidden = true;
   } else {
     dot.classList.remove('is-cloud');
+    if (syncBtn) syncBtn.classList.remove('is-logged-in');
     label.textContent = 'Local';
     if (loginBtn) loginBtn.hidden = false;
   }
@@ -1717,12 +1793,50 @@ async function handlePlaceSubmit(e) {
   }
 }
 
-// Modal: Accounts (Foto de perfil + Estilo de pin + Color)
+// Modal: Accounts (Tema + Foto de perfil + Estilo de pin + Color)
 function renderAccountsModal() {
   const root = document.getElementById('accounts-modal-content');
   root.innerHTML = '';
 
   const activeUser = getActiveUser();
+
+  // Selector visual de Tema (Cálido / Oscuro / Pasteles)
+  const themeBox = document.createElement('div');
+  themeBox.className = 'surface-box';
+  const tH3 = document.createElement('h3');
+  tH3.textContent = 'Tema visual de la app';
+  const tGrid = document.createElement('div');
+  tGrid.className = 'theme-picker-grid';
+  const currentTheme = getCurrentUiTheme();
+
+  for (const t of UI_THEMES) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    const isAct = t.id === currentTheme;
+    btn.className = `theme-card-btn${isAct ? ' is-active' : ''}`;
+    btn.setAttribute('aria-pressed', String(isAct));
+
+    const swatches = document.createElement('span');
+    swatches.className = 'theme-swatches';
+    swatches.setAttribute('aria-hidden', 'true');
+    for (const hex of t.swatches) {
+      const dot = document.createElement('span');
+      dot.className = 'theme-swatch-dot';
+      dot.style.backgroundColor = hex;
+      swatches.appendChild(dot);
+    }
+
+    const lbl = document.createElement('span');
+    lbl.textContent = t.label;
+    btn.append(swatches, lbl);
+    btn.addEventListener('click', () => {
+      applyUiTheme(t.id, true);
+      renderAccountsModal();
+    });
+    tGrid.appendChild(btn);
+  }
+  themeBox.append(tH3, tGrid);
+  root.appendChild(themeBox);
 
   if (app.mode === 'local') {
     const intro = document.createElement('p');
@@ -3258,7 +3372,14 @@ function bindEvents() {
     app.map.fitAllPlaces(getGroupPlaces());
   });
 
-  // Open modals
+  // Open modals & quick theme toggle
+  document.getElementById('btn-theme-toggle').addEventListener('click', () => {
+    const curr = getCurrentUiTheme();
+    const idx = UI_THEMES.findIndex((t) => t.id === curr);
+    const next = UI_THEMES[(idx + 1) % UI_THEMES.length];
+    applyUiTheme(next.id, true);
+  });
+
   document.getElementById('btn-open-notifications').addEventListener('click', async () => {
     await renderNotificationsModal();
     openDialog('modal-notifications');
@@ -3322,19 +3443,12 @@ function bindEvents() {
     app.map.fitAllPlaces(getFilteredPlaces());
   });
 
-  // Map style switcher (Minimalista / Detallado)
-  const syncStyleButtons = () => {
-    document.querySelectorAll('.map-style-btn').forEach((btn) => {
-      const active = btn.dataset.mapStyle === app.map.currentStyle;
-      btn.classList.toggle('is-active', active);
-      btn.setAttribute('aria-pressed', String(active));
-    });
-  };
-  syncStyleButtons();
+  // Map style switcher (Minimalista / Detallado / Nocturno)
+  syncMapStyleButtonsUi();
   document.querySelectorAll('.map-style-btn').forEach((btn) => {
     btn.addEventListener('click', () => {
       app.map.setMapStyle(btn.dataset.mapStyle);
-      syncStyleButtons();
+      syncMapStyleButtonsUi();
     });
   });
 
@@ -3484,6 +3598,7 @@ function bindEvents() {
 
 async function init() {
   readUrlState();
+  renderThemeIcon(getCurrentUiTheme());
   setMobileView('map');
 
   if ('serviceWorker' in navigator) {

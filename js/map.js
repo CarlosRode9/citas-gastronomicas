@@ -1,9 +1,16 @@
 const MAP_STYLES = {
   positron: 'https://tiles.openfreemap.org/styles/positron',
   liberty: 'https://tiles.openfreemap.org/styles/liberty',
+  dark: 'https://tiles.openfreemap.org/styles/dark',
 };
 
 const MAP_STYLE_STORAGE_KEY = 'citas_map_style_v1';
+
+const THEME_PIN_COLORS = {
+  calido: { porIr: '#E05A47', visitado: '#2B1E1A', stroke: '#FAF5F0' },
+  oscuro: { porIr: '#EB6854', visitado: '#4F9D78', stroke: '#F6EFEA' },
+  pastel: { porIr: '#DF6A8A', visitado: '#569E82', stroke: '#FFFFFF' },
+};
 
 export const PIN_STYLES = [
   { id: 'cubiertos', label: 'Cubiertos' },
@@ -17,6 +24,7 @@ export function renderPinHtml({
   pinStyle = 'cubiertos',
   outerColor = '#E05A47',
   innerColor = '#FAF5F0',
+  strokeColor = '#FAF5F0',
   favorite = false,
   avatarUrl = '',
   sizeClass = 'modern-marker-pin',
@@ -63,7 +71,7 @@ export function renderPinHtml({
   return `
     <svg class="${sizeClass}" viewBox="0 0 36 44" fill="none" aria-hidden="true">
       <path d="M18 2C9.95 2 3.5 8.45 3.5 16.5c0 10.5 14.5 24.5 14.5 24.5s14.5-14 14.5-24.5C32.5 8.45 26.05 2 18 2Z"
-            fill="${outerColor}" stroke="#FAF5F0" stroke-width="2.4"/>
+            fill="${outerColor}" stroke="${strokeColor}" stroke-width="2.4"/>
       ${centerGlyph}
       ${favDot}
     </svg>
@@ -124,10 +132,12 @@ export class MapController {
     this.userLocationMarker = null;
     this.pinMode = false;
     this.selectedId = null;
-    this.currentStyle = localStorage.getItem(MAP_STYLE_STORAGE_KEY) || 'positron';
-    if (!MAP_STYLES[this.currentStyle]) {
-      this.currentStyle = 'positron';
+    this.uiTheme = document.documentElement.getAttribute('data-theme') || 'calido';
+    this.preferredDayStyle = localStorage.getItem(MAP_STYLE_STORAGE_KEY) || 'positron';
+    if (!MAP_STYLES[this.preferredDayStyle] || this.preferredDayStyle === 'dark') {
+      this.preferredDayStyle = 'positron';
     }
+    this.currentStyle = this.uiTheme === 'oscuro' ? 'dark' : this.preferredDayStyle;
 
     this.map = new maplibregl.Map({
       container: containerId,
@@ -143,17 +153,16 @@ export class MapController {
     );
 
     const collapseMobileAttrib = () => {
-      if (window.innerWidth <= 768) {
-        const attrib = document
-          .getElementById(containerId)
-          ?.querySelector('.maplibregl-ctrl-attrib');
-        if (attrib) {
-          attrib.classList.remove('maplibregl-compact-show');
-          attrib.removeAttribute('open');
-        }
+      const attrib = document
+        .getElementById(containerId)
+        ?.querySelector('.maplibregl-ctrl-attrib');
+      if (attrib) {
+        attrib.classList.remove('maplibregl-compact-show');
+        attrib.removeAttribute('open');
       }
     };
     this.map.on('load', collapseMobileAttrib);
+    this.map.on('styledata', () => setTimeout(collapseMobileAttrib, 80));
     setTimeout(collapseMobileAttrib, 250);
 
     this.map.on('click', (event) => {
@@ -170,8 +179,20 @@ export class MapController {
   setMapStyle(styleKey) {
     if (!MAP_STYLES[styleKey] || styleKey === this.currentStyle) return;
     this.currentStyle = styleKey;
-    localStorage.setItem(MAP_STYLE_STORAGE_KEY, styleKey);
+    if (styleKey !== 'dark') {
+      this.preferredDayStyle = styleKey;
+      localStorage.setItem(MAP_STYLE_STORAGE_KEY, styleKey);
+    }
     this.map.setStyle(MAP_STYLES[styleKey]);
+  }
+
+  setUiTheme(themeName) {
+    this.uiTheme = THEME_PIN_COLORS[themeName] ? themeName : 'calido';
+    const targetStyle = this.uiTheme === 'oscuro' ? 'dark' : this.preferredDayStyle;
+    if (targetStyle !== this.currentStyle) {
+      this.currentStyle = targetStyle;
+      this.map.setStyle(MAP_STYLES[targetStyle]);
+    }
   }
 
   setUserLocation(lat, lng) {
@@ -205,7 +226,8 @@ export class MapController {
   }
 
   buildMarkerElement(place, author, isSelected) {
-    const outerColor = place.status === 'visitado' ? '#2B1E1A' : '#E05A47';
+    const palette = THEME_PIN_COLORS[this.uiTheme] || THEME_PIN_COLORS.calido;
+    const outerColor = place.status === 'visitado' ? palette.visitado : palette.porIr;
     const innerColor = author?.color || '#FAF5F0';
     const pinStyle = author?.pinStyle || 'cubiertos';
 
@@ -221,6 +243,7 @@ export class MapController {
       pinStyle,
       outerColor,
       innerColor,
+      strokeColor: palette.stroke,
       favorite: Boolean(place.favorite),
       avatarUrl: author?.avatarUrl || '',
     });

@@ -3,7 +3,20 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-  <meta name="theme-color" content="#FAF5F0">
+  <meta name="theme-color" content="#FAF5F0" id="meta-theme-color">
+  <script>
+    (function () {
+      try {
+        var t = localStorage.getItem('citas_ui_theme_v1') || 'calido';
+        if (t === 'oscuro' || t === 'pastel' || t === 'calido') {
+          document.documentElement.setAttribute('data-theme', t);
+          var colors = { calido: '#FAF5F0', oscuro: '#161210', pastel: '#F6F4FA' };
+          var m = document.getElementById('meta-theme-color');
+          if (m && colors[t]) m.setAttribute('content', colors[t]);
+        }
+      } catch (e) {}
+    })();
+  </script>
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
@@ -58,6 +71,13 @@
     </form>
 
     <div class="topbar-actions">
+      <button type="button" id="btn-theme-toggle" class="btn-icon btn-theme" aria-label="Cambiar tema visual" title="Cambiar tema (Cálido, Oscuro, Pastel)">
+        <svg id="theme-icon-svg" width="17" height="17" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <circle cx="12" cy="12" r="4.2" stroke="currentColor" stroke-width="1.8"/>
+          <path d="M12 2.5v2.2M12 19.3v2.2M4.9 4.9l1.6 1.6M17.5 17.5l1.6 1.6M2.5 12h2.2M19.3 12h2.2M4.9 19.1l1.6-1.6M17.5 6.5l1.6-1.6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+        </svg>
+      </button>
+
       <button type="button" id="btn-open-install" class="btn-install-top" aria-label="Instalar aplicación en el celular" title="Instalar en Samsung o iPhone">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
           <path d="M12 3v11m0 0-4-4m4 4 4-4M5 17v2a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-2" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
@@ -141,6 +161,7 @@
         <div class="map-style-switch" role="group" aria-label="Estilo visual del mapa">
           <button type="button" class="map-style-btn is-active" data-map-style="positron" aria-pressed="true">Minimalista</button>
           <button type="button" class="map-style-btn" data-map-style="liberty" aria-pressed="false">Detallado</button>
+          <button type="button" class="map-style-btn" data-map-style="dark" aria-pressed="false">Nocturno</button>
         </div>
       </div>
     </section>
