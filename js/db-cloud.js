@@ -333,6 +333,17 @@ export const cloudDB = {
 
     if (placesErr) throw placesErr;
 
+    let notificationsRows = [];
+    const { data: notifData } = await client
+      .from('group_notifications')
+      .select('*')
+      .in('group_id', groupIds)
+      .order('created_at', { ascending: false })
+      .limit(35);
+    if (notifData) {
+      notificationsRows = notifData;
+    }
+
     const placeIds = (placesRows || []).map((p) => p.id);
     let notesRows = [];
     let photosRows = [];
@@ -411,6 +422,17 @@ export const cloudDB = {
       photoIds: photosByPlace.get(p.id) || [],
     }));
 
+    const formattedNotifications = (notificationsRows || []).map((n) => ({
+      id: n.id,
+      groupId: n.group_id,
+      actorId: n.actor_id,
+      placeId: n.place_id,
+      kind: n.kind || 'place_added',
+      title: n.title,
+      body: n.body || '',
+      createdAt: n.created_at,
+    }));
+
     return {
       state: {
         activeUserId: sessionUser.id,
@@ -418,6 +440,7 @@ export const cloudDB = {
         users: Array.from(usersMap.values()),
         groups: formattedGroups,
         places: formattedPlaces,
+        notifications: formattedNotifications,
       },
       photos: photoRecords,
     };
@@ -554,5 +577,121 @@ export const cloudDB = {
     const { data: urlData } = client.storage.from('avatars').getPublicUrl(fileName);
     await this.updateProfile({ userId, avatarUrl: urlData.publicUrl });
     return urlData.publicUrl;
+  },
+
+  async recordNotification({
+    groupId,
+    actorId,
+    placeId = null,
+    kind = 'place_added',
+    title,
+    body = '',
+    includeSelf = false,
+  }) {
+    const client = await this.getClient();
+    if (!client || !groupId || !title) return null;
+
+    let insertedRow = null;
+    if (kind !== 'test') {
+      const { data } = await client
+        .from('group_notifications')
+        .insert({
+          group_id: groupId,
+          actor_id: actorId,
+          place_id: placeId,
+          kind,
+          title,
+          body,
+        })
+        .select()
+        .maybeSingle();
+      insertedRow = data;
+    }
+
+    // Disparar Web Push en segundo plano hacia los celulares suscritos del grupo
+    client.functions
+      .invoke('send-push', {
+        body: {
+          groupId,
+          title,
+          message: body,
+          placeId,
+          includeSelf: Boolean(includeSelf),
+        },
+      })
+      .catch(() => {});
+
+    return insertedRow
+      ? {
+          id: insertedRow.id,
+          groupId: insertedRow.group_id,
+          actorId: insertedRow.actor_id,
+          placeId: insertedRow.place_id,
+          kind: insertedRow.kind,
+          title: insertedRow.title,
+          body: insertedRow.body || '',
+          createdAt: insertedRow.created_at,
+        }
+      : null;
+  },
+
+  async subscribeToGroupRealtime(groupId, onNotificationInsert) {
+    const client = await this.getClient();
+    if (!client || !groupId) return null;
+
+    const channel = client
+      .channel(`group-activity-${groupId}`)
+      .on(
+        'postgres_changes',
+        {
+          event: 'INSERT',
+          schema: 'public',
+          table: 'group_notifications',
+          filter: `group_id=eq.${groupId}`,
+        },
+        (payload) => {
+          if (payload?.new) {
+            onNotificationInsert({
+              id: payload.new.id,
+              groupId: payload.new.group_id,
+              actorId: payload.new.actor_id,
+              placeId: payload.new.place_id,
+              kind: payload.new.kind || 'place_added',
+              title: payload.new.title,
+              body: payload.new.body || '',
+              createdAt: payload.new.created_at,
+            });
+          }
+        }
+      )
+      .subscribe();
+
+    return () => {
+      client.removeChannel(channel);
+    };
+  },
+
+  async savePushSubscription({ userId, subscriptionJson, deviceLabel }) {
+    const client = await this.getClient();
+    if (!client || !subscriptionJson?.endpoint) return;
+    const keys = subscriptionJson.keys || {};
+    const { error } = await client.from('push_subscriptions').upsert(
+      {
+        user_id: userId,
+        endpoint: subscriptionJson.endpoint,
+        p256dh: keys.p256dh || '',
+        auth: keys.auth || '',
+        device_label: deviceLabel || '',
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: 'endpoint' }
+    );
+    if (error) throw error;
+  },
+
+  async removePushSubscription(endpoint) {
+    const client = await this.getClient();
+    if (!client || !endpoint) return;
+    await client.from('push_subscriptions').delete().eq('endpoint', endpoint);
   },
 };

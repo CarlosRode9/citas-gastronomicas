@@ -1,3 +1,4 @@
+import { APP_CONFIG } from './config.js';
 import { localDB, compressImageFile, compressAvatarFile } from './db-local.js';
 import {
   cloudDB,
@@ -48,7 +49,194 @@ const app = {
   },
   map: null,
   pendingConfirmAction: null,
+  deferredInstallPrompt: null,
+  swRegistration: null,
+  unsubscribeRealtime: null,
 };
+
+const timeFormatter = new Intl.DateTimeFormat(navigator.language || 'es-AR', {
+  day: 'numeric',
+  month: 'short',
+  hour: '2-digit',
+  minute: '2-digit',
+});
+
+function isStandaloneApp() {
+  return (
+    window.matchMedia?.('(display-mode: standalone)').matches ||
+    window.navigator.standalone === true
+  );
+}
+
+function isIosDevice() {
+  const ua = navigator.userAgent || '';
+  return /iPad|iPhone|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+}
+
+function detectDeviceLabel() {
+  const ua = navigator.userAgent || '';
+  if (/SM-|Samsung|SAMSUNG/i.test(ua)) return 'Samsung';
+  if (isIosDevice()) return 'iPhone';
+  if (/Android/i.test(ua)) return 'Android';
+  return 'Navegador';
+}
+
+function urlBase64ToUint8Array(base64String) {
+  const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
+  const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
+  const rawData = atob(base64);
+  const outputArray = new Uint8Array(rawData.length);
+  for (let i = 0; i < rawData.length; i += 1) {
+    outputArray[i] = rawData.charCodeAt(i);
+  }
+  return outputArray;
+}
+
+function getGroupNotifications() {
+  const group = getActiveGroup();
+  if (!group) return [];
+  return (app.state?.notifications || []).filter((n) => n.groupId === group.id);
+}
+
+function getSeenNotifTimestamp(groupId) {
+  if (!groupId) return 0;
+  const raw = localStorage.getItem(`citas_notif_seen_${groupId}`);
+  return raw ? Number(raw) || 0 : 0;
+}
+
+function markGroupNotificationsSeen() {
+  const group = getActiveGroup();
+  if (!group) return;
+  localStorage.setItem(`citas_notif_seen_${group.id}`, String(Date.now()));
+  renderNotificationBadge();
+}
+
+function renderNotificationBadge() {
+  const badge = document.getElementById('notif-unread-badge');
+  if (!badge || !app.state) return;
+  const group = getActiveGroup();
+  const activeUser = getActiveUser();
+  const seenTs = getSeenNotifTimestamp(group?.id);
+  const unread = getGroupNotifications().filter((n) => {
+    const ts = new Date(n.createdAt).getTime();
+    return ts > seenTs && (!activeUser || n.actorId !== activeUser.id);
+  }).length;
+
+  if (unread > 0) {
+    badge.textContent = unread > 9 ? '9+' : String(unread);
+    badge.hidden = false;
+  } else {
+    badge.hidden = true;
+  }
+}
+
+async function showLocalSystemNotification({ title, body, placeId = null }) {
+  if (!('Notification' in window) || Notification.permission !== 'granted') return;
+  try {
+    if (app.swRegistration) {
+      await app.swRegistration.showNotification(title, {
+        body,
+        icon: './assets/icon-192.png',
+        badge: './assets/icon-192.png',
+        tag: placeId ? `place-${placeId}` : 'citas-alert',
+        vibrate: [160, 80, 160],
+        data: {
+          url: placeId ? `./?place=${encodeURIComponent(placeId)}` : './',
+          placeId,
+        },
+      });
+    } else {
+      new Notification(title, { body, icon: './assets/icon-192.png' });
+    }
+  } catch {
+    // Ignore notification display errors on restricted contexts
+  }
+}
+
+async function emitGroupActivity({ kind, placeId = null, title, body = '' }) {
+  const group = getActiveGroup();
+  const activeUser = getActiveUser();
+  if (!group || !activeUser) return;
+
+  const localEntry = {
+    id: localDB.generateId('ntf'),
+    groupId: group.id,
+    actorId: activeUser.id,
+    placeId,
+    kind,
+    title,
+    body,
+    createdAt: new Date().toISOString(),
+  };
+
+  app.state.notifications = app.state.notifications || [];
+  if (app.mode === 'cloud') {
+    try {
+      const saved = await cloudDB.recordNotification({
+        groupId: group.id,
+        actorId: activeUser.id,
+        placeId,
+        kind,
+        title,
+        body,
+      });
+      app.state.notifications.unshift(saved || localEntry);
+    } catch {
+      app.state.notifications.unshift(localEntry);
+    }
+  } else {
+    app.state.notifications.unshift(localEntry);
+    app.state.notifications = app.state.notifications.slice(0, 40);
+    await persistLocalState();
+  }
+  renderNotificationBadge();
+}
+
+async function syncRealtimeSubscription() {
+  if (app.unsubscribeRealtime) {
+    app.unsubscribeRealtime();
+    app.unsubscribeRealtime = null;
+  }
+  if (app.mode !== 'cloud' || !app.cloudSession) return;
+  const group = getActiveGroup();
+  if (!group) return;
+
+  app.unsubscribeRealtime = await cloudDB.subscribeToGroupRealtime(
+    group.id,
+    async (incoming) => {
+      const activeUser = getActiveUser();
+      if (activeUser && incoming.actorId === activeUser.id) return;
+
+      app.state.notifications = app.state.notifications || [];
+      if (!app.state.notifications.some((n) => n.id === incoming.id)) {
+        app.state.notifications.unshift(incoming);
+      }
+      renderNotificationBadge();
+      showToast(incoming.title);
+      await showLocalSystemNotification({
+        title: incoming.title,
+        body: incoming.body,
+        placeId: incoming.placeId,
+      });
+
+      // Refresh workspace quietly so new place/photo/review appears live on screen
+      try {
+        const { state, photos } = await cloudDB.fetchWorkspace(app.cloudSession.user);
+        const keepSelected = app.ui.selectedPlaceId;
+        const keepGroup = app.state.activeGroupId;
+        app.state = state;
+        if (keepGroup && state.groups.some((g) => g.id === keepGroup)) {
+          app.state.activeGroupId = keepGroup;
+        }
+        app.ui.selectedPlaceId = keepSelected;
+        app.photosById = new Map(photos.map((p) => [p.id, p]));
+        renderAll();
+      } catch {
+        // Ignore transient background refresh errors
+      }
+    }
+  );
+}
 
 function showToast(message, isError = false) {
   const region = document.getElementById('toast-region');
@@ -158,16 +346,33 @@ function askConfirm(title, message, actionLabel, onConfirm) {
   openDialog('modal-confirm');
 }
 
+function syncMobileNavHighlight() {
+  const activeKey = app.ui.mobileView === 'map' ? 'map' : app.ui.tab;
+  document.querySelectorAll('.mobile-switch-btn').forEach((btn) => {
+    btn.classList.toggle('is-active', btn.dataset.mobileNav === activeKey);
+  });
+}
+
 function setMobileView(view) {
   app.ui.mobileView = view;
+  document.body.setAttribute('data-mobile-view', view);
   const ws = document.getElementById('main-workspace');
   ws.setAttribute('data-mobile-view', view);
-  document.querySelectorAll('.mobile-switch-btn').forEach((btn) => {
-    btn.classList.toggle('is-active', btn.dataset.mobileView === view);
-  });
+  syncMobileNavHighlight();
   if (view === 'map' && app.map) {
     app.map.invalidateSize();
   }
+}
+
+function setMobileNav(navTarget) {
+  if (navTarget === 'map') {
+    setMobileView('map');
+    return;
+  }
+  app.ui.tab = navTarget === 'fotos' ? 'fotos' : 'lugares';
+  app.ui.selectedPlaceId = null;
+  setMobileView('panel');
+  renderAll();
 }
 
 function getFilteredPlaces() {
@@ -246,6 +451,12 @@ function renderTopbar() {
     label.textContent = 'Local';
     if (loginBtn) loginBtn.hidden = false;
   }
+
+  const installBtn = document.getElementById('btn-open-install');
+  if (installBtn) {
+    installBtn.hidden = isStandaloneApp();
+  }
+  renderNotificationBadge();
 }
 
 function createUserMiniIcon(user, dotClass = 'author-dot') {
@@ -366,6 +577,11 @@ function renderTabs() {
 
   document.getElementById('count-lugares').textContent = String(groupPlaces.length);
   document.getElementById('count-fotos').textContent = String(groupPhotosCount);
+  const mLugares = document.getElementById('mobile-count-lugares');
+  const mFotos = document.getElementById('mobile-count-fotos');
+  if (mLugares) mLugares.textContent = String(groupPlaces.length);
+  if (mFotos) mFotos.textContent = String(groupPhotosCount);
+  syncMobileNavHighlight();
 
   document.querySelectorAll('.tab-btn').forEach((btn) => {
     const active = btn.dataset.tab === app.ui.tab;
@@ -1131,6 +1347,15 @@ async function togglePlaceStatus(place) {
     }
     renderAll();
     showToast(place.status === 'visitado' ? 'Marcado como visitado.' : 'Movido a Por ir.');
+    if (place.status === 'visitado') {
+      const actor = getActiveUser();
+      await emitGroupActivity({
+        kind: 'place_visited',
+        placeId: place.id,
+        title: `${actor?.name || 'Alguien'} marcó “${place.name}” como visitado`,
+        body: place.neighborhood || place.category,
+      });
+    }
   } catch (err) {
     showToast(err.message || 'No se pudo actualizar el estado.', true);
   }
@@ -1178,6 +1403,14 @@ async function saveReviewForPlace(place, reviewData) {
   place.updatedAt = updated.updatedAt;
   await persistLocalState();
   renderAll();
+
+  const actor = getActiveUser();
+  await emitGroupActivity({
+    kind: 'review_added',
+    placeId: place.id,
+    title: `${actor?.name || 'Alguien'} dejó una reseña (${updated.rating}★) en “${place.name}”`,
+    body: updated.dish ? `Recomendó: ${updated.dish}` : updated.note.slice(0, 90),
+  });
 }
 
 async function uploadPhotosForPlace(place, files, caption) {
@@ -1232,6 +1465,14 @@ async function uploadPhotosForPlace(place, files, caption) {
         ? 'Foto agregada al lugar.'
         : `${uploadedCount} fotos agregadas al lugar.`
     );
+    await emitGroupActivity({
+      kind: 'photo_added',
+      placeId: place.id,
+      title: `${activeUser?.name || 'Alguien'} subió ${
+        uploadedCount === 1 ? 'una foto' : `${uploadedCount} fotos`
+      } en “${place.name}”`,
+      body: caption || 'Nueva foto de comida en el álbum',
+    });
   }
 }
 
@@ -1459,6 +1700,15 @@ async function handlePlaceSubmit(e) {
       closeDialog('modal-place');
       selectPlace(newPlace.id, true);
       showToast('Lugar guardado en el mapa.');
+
+      await emitGroupActivity({
+        kind: 'place_added',
+        placeId: newPlace.id,
+        title: `${activeUser.name} agregó “${newPlace.name}”`,
+        body: `${newPlace.status === 'visitado' ? 'Visitado' : 'Para ir juntos'} · ${newPlace.category}${
+          newPlace.neighborhood ? `, ${newPlace.neighborhood}` : ''
+        }`,
+      });
     }
   } catch (err) {
     showToast(err.message || 'No se pudo guardar el lugar.', true);
@@ -2005,6 +2255,12 @@ function renderGroupsModal() {
       try {
         const joinedGroupId = await cloudDB.joinGroupByCode(code);
         await refreshCloudWorkspace(joinedGroupId);
+        const actor = getActiveUser();
+        await emitGroupActivity({
+          kind: 'member_joined',
+          title: `${actor?.name || 'Nuevo integrante'} se unió al grupo`,
+          body: 'Ya comparten el mapa, lugares y fotos.',
+        });
         renderGroupsModal();
         showToast('Te uniste al grupo compartido.');
       } catch (err) {
@@ -2580,7 +2836,9 @@ async function loadLocalWorkspace() {
     await localDB.saveState(state);
   }
   app.state = state;
+  app.state.notifications = app.state.notifications || [];
   app.photosById = new Map(photos.map((p) => [p.id, p]));
+  await syncRealtimeSubscription();
   renderAll();
   app.map.fitAllPlaces(getGroupPlaces());
 }
@@ -2593,8 +2851,339 @@ async function refreshCloudWorkspace(preferredGroupId = null) {
     app.state.activeGroupId = preferredGroupId;
   }
   app.photosById = new Map(photos.map((p) => [p.id, p]));
+  await syncRealtimeSubscription();
   renderAll();
   app.map.fitAllPlaces(getGroupPlaces());
+}
+
+// Modal: Notifications & Web Push (Samsung + iPhone)
+async function subscribeCurrentDeviceToPush() {
+  if (!('Notification' in window)) {
+    throw new Error('Este navegador no soporta notificaciones del sistema.');
+  }
+
+  if (isIosDevice() && !isStandaloneApp()) {
+    throw new Error(
+      'En iPhone primero instala la app en tu pantalla de inicio (Compartir en Safari → Agregar a inicio) y ábrela desde ahí para activar notificaciones.'
+    );
+  }
+
+  const perm = await Notification.requestPermission();
+  if (perm !== 'granted') {
+    throw new Error('Debes permitir las notificaciones en el aviso del navegador.');
+  }
+
+  if (app.swRegistration && 'pushManager' in app.swRegistration && APP_CONFIG.VAPID_PUBLIC_KEY) {
+    let sub = await app.swRegistration.pushManager.getSubscription();
+    if (!sub) {
+      sub = await app.swRegistration.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: urlBase64ToUint8Array(APP_CONFIG.VAPID_PUBLIC_KEY),
+      });
+    }
+    if (app.mode === 'cloud' && app.cloudSession?.user && sub) {
+      await cloudDB.savePushSubscription({
+        userId: app.cloudSession.user.id,
+        subscriptionJson: sub.toJSON(),
+        deviceLabel: detectDeviceLabel(),
+      });
+    }
+  }
+}
+
+async function renderNotificationsModal() {
+  const root = document.getElementById('notifications-modal-content');
+  root.innerHTML = '';
+
+  const perm = 'Notification' in window ? Notification.permission : 'unsupported';
+  let hasPushSub = false;
+  if (app.swRegistration && 'pushManager' in app.swRegistration) {
+    try {
+      const existing = await app.swRegistration.pushManager.getSubscription();
+      hasPushSub = Boolean(existing);
+    } catch {
+      hasPushSub = false;
+    }
+  }
+
+  // Push / Device alerts card
+  const settingsBox = document.createElement('div');
+  settingsBox.className = 'surface-box';
+
+  const sH3 = document.createElement('h3');
+  sH3.textContent = 'Avisos en tu celular';
+
+  const sDesc = document.createElement('p');
+  sDesc.className = 'muted-note';
+  if (isIosDevice() && !isStandaloneApp()) {
+    sDesc.textContent =
+      'En iPhone, Apple pide agregar la app a la pantalla de inicio desde Safari antes de activar las notificaciones.';
+  } else if (perm === 'granted') {
+    sDesc.textContent =
+      app.mode === 'cloud'
+        ? `Notificaciones activas en este dispositivo (${detectDeviceLabel()}). Recibirás un aviso cuando tu pareja agregue lugares, reseñas o fotos.`
+        : 'Notificaciones locales activas. Inicia sesión en la nube para recibir avisos desde el celular de tu pareja.';
+  } else if (perm === 'denied') {
+    sDesc.textContent =
+      'Las notificaciones están bloqueadas en los permisos del navegador. Habilítalas desde el candado o ajustes del sitio.';
+  } else {
+    sDesc.textContent =
+      'Activa los avisos para enterarte al instante cuando tu pareja marque un lugar para ir a cenar o suba fotos.';
+  }
+
+  const actionsRow = document.createElement('div');
+  actionsRow.className = 'detail-actions-row';
+
+  if (isIosDevice() && !isStandaloneApp()) {
+    const guideBtn = document.createElement('button');
+    guideBtn.type = 'button';
+    guideBtn.className = 'btn-primary';
+    guideBtn.textContent = 'Cómo instalar en iPhone';
+    guideBtn.addEventListener('click', () => {
+      closeDialog('modal-notifications');
+      renderInstallModal('iphone');
+      openDialog('modal-install');
+    });
+    actionsRow.appendChild(guideBtn);
+  } else if (perm !== 'granted' || (app.mode === 'cloud' && !hasPushSub)) {
+    const enableBtn = document.createElement('button');
+    enableBtn.type = 'button';
+    enableBtn.className = 'btn-primary';
+    enableBtn.textContent = 'Activar notificaciones';
+    enableBtn.addEventListener('click', async () => {
+      enableBtn.disabled = true;
+      enableBtn.textContent = 'Activando…';
+      try {
+        await subscribeCurrentDeviceToPush();
+        showToast('Notificaciones activadas en este dispositivo.');
+        await renderNotificationsModal();
+      } catch (err) {
+        showToast(err.message || 'No se pudieron activar las notificaciones.', true);
+        enableBtn.disabled = false;
+        enableBtn.textContent = 'Activar notificaciones';
+      }
+    });
+    actionsRow.appendChild(enableBtn);
+  }
+
+  if (perm === 'granted') {
+    const testBtn = document.createElement('button');
+    testBtn.type = 'button';
+    testBtn.className = 'btn-secondary';
+    testBtn.textContent = 'Probar notificación';
+    testBtn.addEventListener('click', async () => {
+      testBtn.disabled = true;
+      try {
+        const group = getActiveGroup();
+        const user = getActiveUser();
+        await showLocalSystemNotification({
+          title: 'Citas Gastronómicas',
+          body: '¡Las notificaciones funcionan en tu dispositivo!',
+        });
+        if (app.mode === 'cloud' && group && user) {
+          await cloudDB.recordNotification({
+            groupId: group.id,
+            actorId: user.id,
+            kind: 'test',
+            title: 'Citas Gastronómicas',
+            body: `Prueba enviada desde ${detectDeviceLabel()} por ${user.name}.`,
+            includeSelf: true,
+          });
+        }
+        showToast('Notificación de prueba enviada.');
+      } finally {
+        testBtn.disabled = false;
+      }
+    });
+    actionsRow.appendChild(testBtn);
+  }
+
+  settingsBox.append(sH3, sDesc, actionsRow);
+  root.appendChild(settingsBox);
+
+  // Group activity feed
+  const feedBox = document.createElement('div');
+  feedBox.className = 'surface-box';
+  const fH3 = document.createElement('h3');
+  fH3.textContent = 'Actividad reciente del grupo';
+  feedBox.appendChild(fH3);
+
+  const group = getActiveGroup();
+  const seenBeforeOpen = getSeenNotifTimestamp(group?.id);
+  const items = getGroupNotifications();
+
+  if (items.length === 0) {
+    const empty = document.createElement('p');
+    empty.className = 'muted-note';
+    empty.textContent =
+      'Todavía no hay actividad registrada. Cuando alguno agregue un lugar, suba fotos o deje una reseña aparecerá aquí.';
+    feedBox.appendChild(empty);
+  } else {
+    const list = document.createElement('div');
+    list.className = 'notif-feed';
+    const activeUser = getActiveUser();
+
+    for (const item of items) {
+      const ts = new Date(item.createdAt).getTime();
+      const isUnread = ts > seenBeforeOpen && (!activeUser || item.actorId !== activeUser.id);
+      const card = document.createElement('button');
+      card.type = 'button';
+      card.className = `notif-card${isUnread ? ' is-unread' : ''}`;
+
+      const tEl = document.createElement('span');
+      tEl.className = 'notif-card-title';
+      tEl.textContent = item.title;
+      card.appendChild(tEl);
+
+      if (item.body) {
+        const bEl = document.createElement('span');
+        bEl.className = 'notif-card-body';
+        bEl.textContent = item.body;
+        card.appendChild(bEl);
+      }
+
+      if (item.createdAt) {
+        const dEl = document.createElement('span');
+        dEl.className = 'notif-card-time';
+        dEl.textContent = timeFormatter.format(new Date(item.createdAt));
+        card.appendChild(dEl);
+      }
+
+      card.addEventListener('click', () => {
+        closeDialog('modal-notifications');
+        if (item.placeId && getGroupPlaces().some((p) => p.id === item.placeId)) {
+          selectPlace(item.placeId, true);
+        }
+      });
+      list.appendChild(card);
+    }
+    feedBox.appendChild(list);
+  }
+
+  root.appendChild(feedBox);
+  markGroupNotificationsSeen();
+}
+
+// Modal: Install on Samsung (Android) & iPhone (iOS)
+function renderInstallModal(preferredTab = null) {
+  const root = document.getElementById('install-modal-content');
+  root.innerHTML = '';
+
+  let activeTab = preferredTab || (isIosDevice() ? 'iphone' : 'samsung');
+
+  if (isStandaloneApp()) {
+    const doneBox = document.createElement('div');
+    doneBox.className = 'surface-box';
+    const h3 = document.createElement('h3');
+    h3.textContent = '¡Ya tienes la app instalada!';
+    const p = document.createElement('p');
+    p.className = 'muted-note';
+    p.textContent =
+      'Estás usando Citas Gastronómicas desde tu pantalla de inicio. Puedes activar los avisos desde el ícono de la campana.';
+    doneBox.append(h3, p);
+    root.appendChild(doneBox);
+    return;
+  }
+
+  const intro = document.createElement('p');
+  intro.className = 'muted-note';
+  intro.textContent =
+    'Instálala como aplicación nativa en pantalla completa (sin barras del navegador y con ícono propio) tanto en Samsung como en iPhone.';
+  root.appendChild(intro);
+
+  const tabs = document.createElement('div');
+  tabs.className = 'auth-tabs';
+  tabs.setAttribute('role', 'tablist');
+
+  const btnSamsung = document.createElement('button');
+  btnSamsung.type = 'button';
+  btnSamsung.className = `tab-btn${activeTab === 'samsung' ? ' is-active' : ''}`;
+  btnSamsung.textContent = 'Samsung (Android)';
+
+  const btnIphone = document.createElement('button');
+  btnIphone.type = 'button';
+  btnIphone.className = `tab-btn${activeTab === 'iphone' ? ' is-active' : ''}`;
+  btnIphone.textContent = 'iPhone (Safari)';
+
+  tabs.append(btnSamsung, btnIphone);
+  root.appendChild(tabs);
+
+  const bodyWrap = document.createElement('div');
+  root.appendChild(bodyWrap);
+
+  const renderTabBody = () => {
+    bodyWrap.innerHTML = '';
+    btnSamsung.classList.toggle('is-active', activeTab === 'samsung');
+    btnIphone.classList.toggle('is-active', activeTab === 'iphone');
+
+    const box = document.createElement('div');
+    box.className = 'surface-box';
+
+    if (activeTab === 'samsung') {
+      const h3 = document.createElement('h3');
+      h3.textContent = 'Instalar en Samsung Galaxy';
+      box.appendChild(h3);
+
+      if (app.deferredInstallPrompt) {
+        const directDesc = document.createElement('p');
+        directDesc.className = 'muted-note';
+        directDesc.textContent = 'Tu navegador está listo para instalarla en un toque:';
+
+        const installNowBtn = document.createElement('button');
+        installNowBtn.type = 'button';
+        installNowBtn.className = 'btn-primary';
+        installNowBtn.textContent = 'Instalar Citas ahora';
+        installNowBtn.addEventListener('click', async () => {
+          if (!app.deferredInstallPrompt) return;
+          app.deferredInstallPrompt.prompt();
+          const choice = await app.deferredInstallPrompt.userChoice;
+          if (choice?.outcome === 'accepted') {
+            app.deferredInstallPrompt = null;
+            closeDialog('modal-install');
+            showToast('Instalando Citas Gastronómicas en tu celular…');
+          }
+        });
+        box.append(directDesc, installNowBtn);
+      }
+
+      const steps = document.createElement('ol');
+      steps.className = 'install-steps';
+      steps.innerHTML = `
+        <li>Abre este link en <strong>Google Chrome</strong> o <strong>Samsung Internet</strong>.</li>
+        <li>En Chrome toca los tres puntos <strong>⋮</strong> arriba a la derecha y elige <strong>Instalar aplicación</strong> (en Samsung Internet toca el ícono de descarga en la barra o el menú <strong>≡ → Añadir página a → Pantalla de inicio</strong>).</li>
+        <li>Confirma <strong>Instalar</strong>: quedará en tu cajón de aplicaciones como cualquier app de Play Store.</li>
+      `;
+      box.appendChild(steps);
+    } else {
+      const h3 = document.createElement('h3');
+      h3.textContent = 'Instalar en iPhone';
+      const steps = document.createElement('ol');
+      steps.className = 'install-steps';
+      steps.innerHTML = `
+        <li>Abre este link desde <strong>Safari</strong> en tu iPhone.</li>
+        <li>Toca el botón <strong>Compartir</strong> (el cuadrado con la flecha hacia arriba) en la barra inferior.</li>
+        <li>Desliza hacia abajo y toca <strong>Agregar a inicio</strong> y luego <strong>Agregar</strong> arriba a la derecha.</li>
+      `;
+      const note = document.createElement('p');
+      note.className = 'muted-note';
+      note.textContent =
+        'Al abrirla desde el ícono de tu pantalla de inicio en iPhone, también podrás activar las notificaciones desde la campana.';
+      box.append(h3, steps, note);
+    }
+
+    bodyWrap.appendChild(box);
+  };
+
+  btnSamsung.addEventListener('click', () => {
+    activeTab = 'samsung';
+    renderTabBody();
+  });
+  btnIphone.addEventListener('click', () => {
+    activeTab = 'iphone';
+    renderTabBody();
+  });
+
+  renderTabBody();
 }
 
 // Address Search Popover
@@ -2664,11 +3253,22 @@ function bindEvents() {
     app.state.activeGroupId = e.target.value;
     app.ui.selectedPlaceId = null;
     await persistLocalState();
+    await syncRealtimeSubscription();
     renderAll();
     app.map.fitAllPlaces(getGroupPlaces());
   });
 
   // Open modals
+  document.getElementById('btn-open-notifications').addEventListener('click', async () => {
+    await renderNotificationsModal();
+    openDialog('modal-notifications');
+  });
+
+  document.getElementById('btn-open-install').addEventListener('click', () => {
+    renderInstallModal();
+    openDialog('modal-install');
+  });
+
   document.getElementById('btn-open-account').addEventListener('click', () => {
     renderAccountsModal();
     openDialog('modal-accounts');
@@ -2758,8 +3358,8 @@ function bindEvents() {
     }
   });
 
-  // Tabs
-  document.querySelectorAll('.tab-btn').forEach((btn) => {
+  // Tabs (top panel tabs only)
+  document.querySelectorAll('.panel-tabs .tab-btn').forEach((btn) => {
     btn.addEventListener('click', () => {
       app.ui.tab = btn.dataset.tab;
       renderAll();
@@ -2845,9 +3445,24 @@ function bindEvents() {
     }
   });
 
-  // Mobile switcher
+  // Mobile 3-tab bottom bar (Mapa / Lugares / Fotos)
   document.querySelectorAll('.mobile-switch-btn').forEach((btn) => {
-    btn.addEventListener('click', () => setMobileView(btn.dataset.mobileView));
+    btn.addEventListener('click', () => setMobileNav(btn.dataset.mobileNav));
+  });
+
+  // PWA install prompt capture (Samsung Chrome / Samsung Internet)
+  window.addEventListener('beforeinstallprompt', (e) => {
+    e.preventDefault();
+    app.deferredInstallPrompt = e;
+    const installBtn = document.getElementById('btn-open-install');
+    if (installBtn) installBtn.hidden = false;
+  });
+
+  window.addEventListener('appinstalled', () => {
+    app.deferredInstallPrompt = null;
+    const installBtn = document.getElementById('btn-open-install');
+    if (installBtn) installBtn.hidden = true;
+    showToast('¡Citas Gastronómicas instalada en tu celular!');
   });
 
   // Keyboard Escape for pin mode
@@ -2870,6 +3485,22 @@ function bindEvents() {
 async function init() {
   readUrlState();
   setMobileView('map');
+
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker
+      .register('./sw.js')
+      .then((reg) => {
+        app.swRegistration = reg;
+        // Re-sync existing push subscription on sign-in if already granted
+      })
+      .catch(() => {});
+
+    navigator.serviceWorker.addEventListener('message', (event) => {
+      if (event.data?.type === 'OPEN_PLACE' && event.data.placeId) {
+        selectPlace(event.data.placeId, true);
+      }
+    });
+  }
 
   app.map = new MapController('map', {
     onMapPickLocation: (coords) => {

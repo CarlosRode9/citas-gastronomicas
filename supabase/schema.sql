@@ -90,6 +90,35 @@ create table if not exists public.place_photos (
 create index if not exists idx_place_photos_place_id on public.place_photos (place_id);
 create index if not exists idx_place_photos_uploaded_by on public.place_photos (uploaded_by);
 
+-- 7. Actividad y notificaciones compartidas por grupo
+create table if not exists public.group_notifications (
+  id uuid primary key default gen_random_uuid(),
+  group_id uuid not null references public.groups(id) on delete cascade,
+  actor_id uuid references public.profiles(id) on delete set null,
+  place_id uuid references public.places(id) on delete set null,
+  kind text not null default 'place_added',
+  title text not null,
+  body text default '',
+  created_at timestamptz not null default now()
+);
+
+create index if not exists idx_group_notifications_group_created
+  on public.group_notifications (group_id, created_at desc);
+
+-- 8. Suscripciones Web Push por dispositivo (Samsung / iPhone / PC)
+create table if not exists public.push_subscriptions (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references public.profiles(id) on delete cascade,
+  endpoint text not null unique,
+  p256dh text not null,
+  auth text not null,
+  device_label text default '',
+  updated_at timestamptz not null default now()
+);
+
+create index if not exists idx_push_subscriptions_user
+  on public.push_subscriptions (user_id);
+
 -- Función auxiliar para validar pertenencia a un grupo (con search_path fijo y auth.uid())
 create or replace function public.is_group_member(target_group uuid)
 returns boolean

@@ -297,6 +297,10 @@ button {
   background: var(--accent-coral-hover);
 }
 
+.login-label-mobile {
+  display: none;
+}
+
 .avatar-chip {
   width: 28px;
   height: 28px;
@@ -341,6 +345,114 @@ button {
 .btn-icon:hover {
   background: var(--surface-subtle);
   border-color: var(--border-strong);
+}
+
+.btn-install-top {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: var(--paper);
+  color: var(--ink);
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  padding: 6px 12px;
+  font-size: 0.82rem;
+  font-weight: 600;
+  white-space: nowrap;
+  transition: background-color 140ms ease, border-color 140ms ease;
+}
+
+.btn-install-top:hover {
+  background: var(--surface-subtle);
+  border-color: var(--ink);
+}
+
+.btn-notif {
+  position: relative;
+  border-radius: 999px;
+  width: 36px;
+  height: 36px;
+}
+
+.notif-badge {
+  position: absolute;
+  top: -4px;
+  right: -4px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--accent-coral);
+  color: #FFFFFF;
+  font-size: 0.7rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  display: inline-grid;
+  place-items: center;
+  border: 2px solid var(--surface);
+}
+
+/* Notifications & Install modal components */
+.notif-feed {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 320px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.notif-card {
+  width: 100%;
+  text-align: left;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  border-radius: var(--radius-sm);
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  transition: border-color 130ms ease, background-color 130ms ease;
+}
+
+.notif-card:hover {
+  border-color: var(--border-strong);
+  background: #FFFBF7;
+}
+
+.notif-card.is-unread {
+  border-left: 3px solid var(--accent-coral);
+  background: #FEF6F4;
+}
+
+.notif-card-title {
+  font-size: 0.88rem;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.notif-card-body {
+  font-size: 0.82rem;
+  color: var(--ink-muted);
+}
+
+.notif-card-time {
+  font-size: 0.73rem;
+  color: var(--ink-muted);
+}
+
+.install-steps {
+  margin: 0;
+  padding-left: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 0.88rem;
+  color: var(--ink);
+}
+
+.install-steps li strong {
+  color: var(--ink);
 }
 
 /* Main split layout */
@@ -2117,11 +2229,20 @@ button {
 }
 
 @media (max-width: 960px) {
+  body {
+    display: flex;
+    flex-direction: column;
+    height: 100vh;
+    height: 100dvh;
+    overflow: hidden;
+  }
+
   .topbar {
+    flex: 0 0 auto;
     height: auto;
-    min-height: var(--topbar-h);
+    min-height: 0;
     flex-wrap: wrap;
-    padding: 10px 12px;
+    padding: max(8px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) 8px max(12px, env(safe-area-inset-left));
     gap: 8px;
   }
 
@@ -2129,15 +2250,23 @@ button {
     order: 3;
     flex: 1 1 100%;
     max-width: none;
+    padding: 3px 4px;
+  }
+
+  /* Hide map address-search bar when viewing Places/Photos list on mobile (avoids double search bars) */
+  body[data-mobile-view="panel"] .address-search {
+    display: none;
   }
 
   .group-control {
-    margin-left: 0;
+    margin-left: 2px;
     padding-left: 8px;
   }
 
   .workspace {
-    height: calc(100dvh - 110px - 52px - env(safe-area-inset-bottom));
+    flex: 1 1 0;
+    min-height: 0;
+    height: auto;
     grid-template-columns: 1fr;
   }
 
@@ -2151,33 +2280,85 @@ button {
 
   .side-panel {
     border-left: 0;
+    height: 100%;
+  }
+
+  /* Hide duplicate Lugares/Fotos top tabs on mobile since bottom bar switches them directly */
+  .panel-header .panel-tabs {
+    display: none;
+  }
+
+  .panel-header {
+    padding: 9px 14px;
+  }
+
+  .filter-bar {
+    padding: 10px 14px;
+    gap: 8px;
+  }
+
+  /* Horizontal single-row swipeable filter chips on mobile */
+  .filter-chips {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+    padding-bottom: 2px;
+    margin: 0 -14px;
+    padding-left: 14px;
+    padding-right: 14px;
+  }
+
+  .filter-chips::-webkit-scrollbar {
+    display: none;
+  }
+
+  .chip {
+    flex: 0 0 auto;
+    padding: 7px 13px;
+    font-size: 0.82rem;
+  }
+
+  .places-list {
+    padding: 10px 14px 20px;
   }
 
   .mobile-switcher {
+    flex: 0 0 auto;
     display: grid;
-    grid-template-columns: 1fr 1fr;
-    position: fixed;
-    left: 0;
-    right: 0;
-    bottom: 0;
-    height: calc(52px + env(safe-area-inset-bottom));
-    padding-bottom: env(safe-area-inset-bottom);
+    grid-template-columns: repeat(3, 1fr);
     background: var(--surface);
     border-top: 1px solid var(--border);
+    padding: 4px max(8px, env(safe-area-inset-right)) calc(4px + env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left));
     z-index: 700;
   }
 
   .mobile-switch-btn {
     border: 0;
     background: transparent;
-    font-weight: 700;
-    font-size: 0.9rem;
+    min-height: 48px;
+    border-radius: var(--radius-md);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    font-weight: 600;
+    font-size: 0.76rem;
     color: var(--ink-muted);
+    transition: color 130ms ease, background-color 130ms ease;
   }
 
   .mobile-switch-btn.is-active {
-    color: var(--accent-olive);
-    box-shadow: inset 0 2px 0 var(--accent-olive);
+    color: var(--accent-coral);
+    background: #FDEAE6;
+    font-weight: 700;
+  }
+
+  .mobile-nav-count {
+    font-size: 0.72rem;
+    font-variant-numeric: tabular-nums;
+    opacity: 0.85;
   }
 
   .form-grid {
@@ -2185,9 +2366,265 @@ button {
   }
 
   .toast-region {
-    bottom: 66px;
+    bottom: calc(68px + env(safe-area-inset-bottom));
     left: 12px;
     right: 12px;
+  }
+
+  .toast {
+    max-width: none;
+  }
+}
+
+/* Phone-sized optimizations (Samsung Galaxy 360px-412px & iPhone 375px-430px) */
+@media (max-width: 640px) {
+  /* Prevent iOS Safari / iPhone auto-zoom on input focus */
+  input[type="text"],
+  input[type="search"],
+  input[type="email"],
+  input[type="password"],
+  input[type="url"],
+  input[type="number"],
+  select,
+  textarea {
+    font-size: 16px !important;
+  }
+
+  .topbar {
+    padding-left: max(10px, env(safe-area-inset-left));
+    padding-right: max(10px, env(safe-area-inset-right));
+    gap: 5px;
+  }
+
+  .topbar-brand {
+    gap: 5px;
+    flex: 1 1 0;
+    min-width: 0;
+  }
+
+  .brand-mark {
+    width: 32px;
+    height: 32px;
+  }
+
+  .brand-mark img {
+    width: 32px;
+    height: 32px;
+  }
+
+  /* Hide long brand text on narrow phones so logo + group selector + actions fit on row 1 */
+  .brand-name {
+    display: none;
+  }
+
+  .group-control {
+    margin-left: 0;
+    padding-left: 2px;
+    border-left: 0;
+    gap: 4px;
+    min-width: 0;
+    flex: 1 1 auto;
+  }
+
+  .topbar-select {
+    font-size: 14px !important;
+    padding: 4px 6px;
+    max-width: 112px;
+    width: 100%;
+    height: 34px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .topbar-actions {
+    gap: 4px;
+  }
+
+  .btn-install-top {
+    padding: 0;
+    width: 33px;
+    height: 33px;
+    justify-content: center;
+  }
+
+  .btn-install-label {
+    display: none;
+  }
+
+  .btn-notif {
+    width: 33px;
+    height: 33px;
+  }
+
+  .btn-sync {
+    padding: 0;
+    width: 28px;
+    height: 33px;
+    justify-content: center;
+  }
+
+  #sync-status-label {
+    display: none;
+  }
+
+  .btn-login-top {
+    padding: 6px 10px;
+    font-size: 0.76rem;
+    min-height: 33px;
+  }
+
+  .login-label-desktop {
+    display: none;
+  }
+
+  .login-label-mobile {
+    display: inline;
+  }
+
+  .topbar-select {
+    max-width: 138px;
+  }
+
+  .btn-account {
+    padding: 2px;
+  }
+
+  .account-name {
+    display: none;
+  }
+
+  .avatar-chip {
+    width: 29px;
+    height: 29px;
+  }
+
+  .avatar-chip img {
+    width: 29px;
+    height: 29px;
+  }
+
+  .btn-icon {
+    width: 33px;
+    height: 33px;
+    flex-shrink: 0;
+  }
+
+  .address-search input {
+    padding: 7px 8px;
+  }
+
+  .btn-search {
+    padding: 7px 13px;
+    min-height: 36px;
+  }
+
+  /* Map floating toolbar & bottom bar on narrow phones */
+  .map-toolbar {
+    top: 10px;
+    left: 10px;
+    right: 10px;
+    gap: 6px;
+  }
+
+  .btn-primary-map {
+    padding: 9px 12px;
+    font-size: 0.84rem;
+    min-height: 40px;
+  }
+
+  .btn-map-tool {
+    width: 40px;
+    height: 40px;
+    flex-shrink: 0;
+  }
+
+  .pin-banner {
+    top: 58px;
+    left: 10px;
+    right: 10px;
+    justify-content: space-between;
+  }
+
+  .map-bottom-bar {
+    bottom: 10px;
+    left: 10px;
+    right: 54px;
+    gap: 6px;
+  }
+
+  .map-legend {
+    padding: 5px 10px;
+    gap: 10px;
+    font-size: 0.74rem;
+  }
+
+  .map-style-btn {
+    padding: 4px 9px;
+    font-size: 0.74rem;
+  }
+
+  /* Comfortable touch targets on list & detail view */
+  .place-item {
+    grid-template-columns: 68px minmax(0, 1fr);
+    padding: 11px;
+    gap: 10px;
+  }
+
+  .place-thumb,
+  .place-thumb img {
+    width: 68px;
+    height: 68px;
+  }
+
+  .detail-scroll {
+    padding: 14px;
+    gap: 14px;
+  }
+
+  .detail-title {
+    font-size: 1.32rem;
+  }
+
+  .btn-primary,
+  .btn-secondary,
+  .btn-danger,
+  .file-trigger {
+    min-height: 42px;
+  }
+
+  .upload-row {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .gmaps-links-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .pin-picker-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  /* Bottom-sheet dialogs on Samsung & iPhone */
+  .app-dialog,
+  .app-dialog.dialog-wide,
+  .app-dialog.dialog-auth,
+  .app-dialog.dialog-sm {
+    width: 100vw;
+    max-width: 100vw;
+    max-height: 90dvh;
+    margin: auto 0 0 0;
+    border-radius: 20px 20px 0 0;
+    border-left: 0;
+    border-right: 0;
+    border-bottom: 0;
+  }
+
+  .dialog-body,
+  .app-dialog.dialog-auth .dialog-body {
+    padding: 18px 16px calc(20px + env(safe-area-inset-bottom));
+    max-height: 90dvh;
   }
 }
 

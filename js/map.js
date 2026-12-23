@@ -134,13 +134,27 @@ export class MapController {
       style: MAP_STYLES[this.currentStyle],
       center: [-58.4305, -34.5889], // [lng, lat]
       zoom: 13,
-      attributionControl: true,
+      attributionControl: { compact: true },
     });
 
     this.map.addControl(
       new maplibregl.NavigationControl({ showCompass: false }),
       'bottom-right'
     );
+
+    const collapseMobileAttrib = () => {
+      if (window.innerWidth <= 768) {
+        const attrib = document
+          .getElementById(containerId)
+          ?.querySelector('.maplibregl-ctrl-attrib');
+        if (attrib) {
+          attrib.classList.remove('maplibregl-compact-show');
+          attrib.removeAttribute('open');
+        }
+      }
+    };
+    this.map.on('load', collapseMobileAttrib);
+    setTimeout(collapseMobileAttrib, 250);
 
     this.map.on('click', (event) => {
       if (!this.pinMode) return;
